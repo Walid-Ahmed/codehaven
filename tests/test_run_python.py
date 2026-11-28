@@ -1,4 +1,5 @@
 """The opt-in run_python action: off unless asked for, approved code only, and the same sandbox as the tests."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -72,6 +73,7 @@ class RunPythonTests(unittest.TestCase):
         self.assertEqual(shown, [CODE])
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["pricing.py"])  # Nothing was written.
 
+    @unittest.skipIf(os.name == "nt", "isolated tests need macOS or Linux")
     def test_the_snippet_runs_in_the_locked_down_container(self):
         line = container_command(["docker"], IMAGE_ID, "name", Path("/tmp/project"), None, Path("/tmp/snippet"))
         self.assertIn("none", line[line.index("--network") + 1])
@@ -80,6 +82,7 @@ class RunPythonTests(unittest.TestCase):
         self.assertEqual(line[-2:], [IMAGE_ID, "/snippet/main.py"])
         self.assertIn("--read-only", line)
 
+    @unittest.skipIf(os.name == "nt", "isolated tests need macOS or Linux")
     def test_snippets_need_no_tests_folder_and_are_bounded(self):
         destination = Path(self.temp.name, "copy")
         destination.mkdir()

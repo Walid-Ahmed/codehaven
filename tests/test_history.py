@@ -12,7 +12,7 @@ from offline_agent.workspace import Workspace
 
 
 def git(root, *arguments):
-    subprocess.run(["git", "-C", str(root), "-c", "user.name=Dana", "-c", "user.email=dana@example.com",
+    subprocess.run(["git", "-C", str(root), "-c", "maintenance.auto=false", "-c", "gc.auto=0", "-c", "user.name=Dana", "-c", "user.email=dana@example.com",
                     "-c", "commit.gpgsign=false", *arguments], check=True, capture_output=True)
 
 

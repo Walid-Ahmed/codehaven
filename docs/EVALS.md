@@ -157,6 +157,36 @@ The 22 affected questions, on `qwen2.5-coder:7b`, one run each, before and after
 - **No answer lost.** The two FastAPI questions still wrong (the default OpenAPI version, and the default title and version) were wrong before too. One Flask answer changed from verified to unverified and one the other way round, so the verified count moved by one.
 - **Faster, with a caveat.** The prompt is smaller, so Ollama processes less of it, but the first run shared the machine with other work, so read the time difference as a trend, not a measurement.
 
+### Retrying an answer that fails its checks (v0.14)
+
+In normal use, v0.14 asks the model once to correct an answer that fails CodeHaven's own checks. `--retry` turns that on in an eval. The first three suites, on `qwen2.5-coder:7b`, one run each, on 2026-11-28:
+
+| Suite | Correct | Correct and verified | Time |
+|---|---|---|---|
+| requests | 12/12 | 11/12 | 593 s |
+| click | 10/11 | 10/11 | 611 s |
+| express | 10/11 | 10/11 | 331 s |
+| All three | 32/34 | 31/34 | 1,535 s |
+
+- **The one click miss** is the ANSI code click uses for red: the answer does not give 31.
+- **The one express miss** is the follow-up "How does req.subdomains compute its result?": the answer passed CodeHaven's checks but leaves out the default offset of 2. A retry fixes what the checks see, not what they cannot see.
+
+### Whole-project questions (v0.14)
+
+The `overview` suite asks the questions people ask first, across all seven repositories: "Explain this project" on each, plus a tour, the libraries, and the impact of a change on FastAPI. Same model, `--retry`, 2026-11-28:
+
+| Question | Passed |
+|---|---|
+| Explain this project (7 repositories) | 1/7 (cobra) |
+| Project tour (FastAPI) | yes |
+| Which libraries (FastAPI) | yes |
+| What breaks if I change `solve_dependencies` (FastAPI) | yes |
+| All | 4/10 |
+
+- **"Explain this project" is the weak spot.** The answers describe the README, license, and packaging, and miss the concepts the code is built around: `Session` and adapters in requests, middleware and the router in express, blueprints and WSGI in flask, interceptors in axios. The model is shown the top-level files, not the modules that matter, so it summarizes what it was shown.
+- **The other three answers are built from the code without the model** (the impact answer and the libraries) or follow the reading order (the tour), and all pass.
+- **One check was wrong and is fixed.** The impact question expected a test file, but no FastAPI test names `solve_dependencies`, and the answer says so. The check now asks for `get_request_handler`, a real caller; the answer passed it on a rerun.
+
 ### Other models
 
 The same 34 real-repository questions, the same code (v0.11.0), one run each on 2026-11-22. Per suite, in the order requests, click, express: the 14B model 12, 10, 9; llama3 10, 7, 8; the 0.5B model 5, 2, 6.

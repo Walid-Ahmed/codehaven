@@ -111,7 +111,7 @@
   "checks": {
    "answer": [
     "fastapi/routing\\.py",
-    "tests/"
+    "get_request_handler"
    ]
   }
  }

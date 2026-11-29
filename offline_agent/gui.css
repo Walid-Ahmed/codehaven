@@ -129,6 +129,8 @@ button.stop { border-color: var(--error); color: var(--error); font-weight: 600;
 .checks ul { margin: 0; padding-inline-start: 18px; }
 .error-box { margin-top: 10px; background: var(--error-soft); color: var(--error); border-radius: 8px; padding: 9px 12px; font-size: 13px; }
 details.steps { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.made-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.made-files button { font-size: 13px; padding: 4px 10px; }
 details.steps summary { cursor: pointer; }
 details.steps pre { white-space: pre-wrap; background: var(--panel-2); padding: 8px 10px; border-radius: 8px; max-height: 320px; overflow-y: auto; margin: 6px 0 0; }
 

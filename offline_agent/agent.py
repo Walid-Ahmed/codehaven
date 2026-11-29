@@ -8,7 +8,7 @@ from typing import TypedDict
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 
-from . import arabic, changes, coder, guides, insights, messages as commit_messages, scans, symbols, trace, tracebacks
+from . import arabic, changes, coder, guides, insights, listings, messages as commit_messages, scans, symbols, trace, tracebacks
 from . import history as blame  # history is also run_state's name for the session's earlier turns.
 from .review import CHANGES as REVIEW_CHANGES, review, review_changes
 from .test_runner import DEFAULT_IMAGE, command, run_snippet, run_tests
@@ -21,7 +21,7 @@ from .prompts import (  # noqa: F401  (also imported from here by the tests and 
     SCHEMA, SYSTEM, POINTS, POINT_CHARS, OVERVIEW_CHARS,
 )
 from .tasks import (  # noqa: F401  (also imported from here by the tests and other modules)
-    without_paths, entry_point_task, task_kind, code_names, focus_lines, search_named, section_note, step_label,
+    without_paths, entry_point_task, task_kind, code_names, focus_lines, search_named, section_note,
     page_note, named_files,
 )
 from .answers import (  # noqa: F401  (also imported from here by the tests and other modules)
@@ -63,6 +63,11 @@ class AgentState(TypedDict):
     final_text: str
     issues: list[str]
     retried: dict
+
+
+# What each action is called in the progress lines: what CodeHaven is doing, never which step of how many it is on.
+ACTION_WORDS = {"read": "Reading", "search": "Searching", "retrieve": "Looking up", "run_tests": "Running the tests",
+                "run_python": "Running Python"}
 
 
 def build_graph(model, workspace, *, max_steps=12, confirm_tests=None, knowledge=None, test_options=None, output=print, stream=None,
@@ -143,7 +148,7 @@ def build_graph(model, workspace, *, max_steps=12, confirm_tests=None, knowledge
                 if state.get("invalid_replies"):
                     messages.append(state["messages"][-1])  # Carry the correction into the rebuilt prompt.
         # Phase: call the model, with a background thread that reports the wait until text starts to arrive.
-        output(f"\n{step_label(step, max_steps)}: waiting for the local model (loading and prompt processing can take time)...")
+        output("\nWaiting for the local model (loading and prompt processing can take time)...")
         started = time.monotonic()
         stopped = threading.Event()
         streamed = []
@@ -157,7 +162,7 @@ def build_graph(model, workspace, *, max_steps=12, confirm_tests=None, knowledge
             """Receive streamed answer text: print the heading before the first chunk, then pass each chunk on."""
             if not streamed:
                 stopped.set()  # Keep progress lines from interleaving with the answer.
-                output(f"\n{step_label(step, max_steps)}: final answer")
+                output("\nWriting the answer")
             streamed.append(chunk)
             write_stream(chunk)
 
@@ -196,14 +201,14 @@ def build_graph(model, workspace, *, max_steps=12, confirm_tests=None, knowledge
                 output(format_metrics(metrics))
                 if step > 1 and not reload_warned[0] and (metrics.get("load_seconds") or 0) >= RELOAD_SECONDS:
                     reload_warned[0] = True
-                    output(f"Warning: Ollama reloaded the model between steps ({metrics['load_seconds']:.0f}s). Something else is "
-                           "probably using Ollama and competing for memory; check with `ollama ps`. Steps will stay slow until it stops.")
+                    output(f"Warning: Ollama reloaded the model while answering ({metrics['load_seconds']:.0f}s). Something else is "
+                           "probably using Ollama and competing for memory; check with `ollama ps`. Answers will stay slow until it stops.")
         steps = state["steps"] + 1
         # Phase: handle an unusable reply. The first one gets a correction and another try; a second in a row ends the run.
         if problem:
             if state.get("invalid_replies", 0):
                 raise ValueError(f"Model returned an invalid action twice in a row: {problem}")
-            output(f"\n{step_label(steps, max_steps)}: invalid model reply ({problem}); asking the model to correct it.")
+            output(f"\nThe model's reply could not be used ({problem}); asking it to correct it.")
             return {"messages": state["messages"] + [{"role": "user", "content": CORRECTION.format(problem)}],
                     "reply": {"action": "retry", "path": "", "content": "", "message": ""},
                     "steps": steps, "invalid_replies": 1}
@@ -223,9 +228,9 @@ def build_graph(model, workspace, *, max_steps=12, confirm_tests=None, knowledge
         shown = "".join(streamed)
         if reply["action"] == "finish":
             if not streamed:
-                output(f"\n{step_label(steps, max_steps)}: final answer")
+                output("\nWriting the answer")
         else:
-            output(f"\n{step_label(steps, max_steps)}: {reply['action']} {target} ({reply['message']})")
+            output(f"\n{ACTION_WORDS.get(reply['action'], reply['action'])} {target}".rstrip() + f" ({reply['message']})")
         if repeated:
             output("Repeated action detected; skipping the duplicate tool call and requesting a final answer.")
         # Phase: check a final answer against the evidence, and print whatever part of it was not already streamed.
@@ -436,7 +441,7 @@ def build_graph(model, workspace, *, max_steps=12, confirm_tests=None, knowledge
 
     def limit(state: AgentState):
         """Limit node: report that the steps ran out and mark the task incomplete."""
-        output("Step limit reached without a final answer. The task is incomplete; tool messages above are not a final answer.")
+        output("CodeHaven could not finish this answer. The task is incomplete; try a narrower question.")
         return {"exit_code": 2}
 
     def discover(state: AgentState):
@@ -556,6 +561,9 @@ def run_state(model, workspace, task, *, max_steps=12, confirm_tests=None, knowl
     edit = coder.requested(task) if editor is not None and report is None and found is None else None
     if found is not None:
         pass  # The changes were reviewed above.
+    elif focus_file in files and listings.requested(task):
+        # "Turn this PDF into .py files": the files a printed listing shows, rebuilt from its names and line numbers.
+        found = listings.answer(workspace, focus_file)
     elif edit:
         found = coder.run(edit, model, workspace, knowledge, task, editor, output)
     elif scan:
@@ -582,7 +590,7 @@ def run_state(model, workspace, task, *, max_steps=12, confirm_tests=None, knowl
         return {"messages": messages, "reply": {"action": "finish", "path": "", "content": found["text"], "message": ""},
                 "steps": found.get("checked", found.get("files", 0)), "exit_code": 0, "task": task,
                 "search_evidence": evidence, "evidence_limited": False, "final_text": found["text"], "issues": [],
-                "kind": "question"}
+                "kind": "question", "made_files": found.get("made_files", [])}
     # Phase 4: retrieve reference passages for the task up front, so the model starts with them.
     # Each batch of evidence is kept in order, so the evidence can be rebuilt if the retrieval is redone to fit below.
     carried, batches, retrieval_at = evidence, [], None

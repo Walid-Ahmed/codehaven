@@ -57,47 +57,55 @@ In the browser page you can also draw a **structure map** of your files, make **
 
 ## Get started
 
-You need Python 3.10+ and [Ollama](https://ollama.com/). While you are online, do this once:
+You need Python 3.10+ and [Ollama](https://ollama.com/). While you are online, do this once, in any folder:
 
 ```sh
-# 1. Start Ollama with cloud features off (leave this terminal open)
-python3 scripts/start_ollama.py
+# 1. Install CodeHaven in a virtual environment
+python3 -m venv ~/.codehaven-venv
+source ~/.codehaven-venv/bin/activate     # Windows PowerShell: ~\.codehaven-venv\Scripts\Activate.ps1
+python -m pip install codehaven
 
-# 2. In another terminal, download the default model
-ollama pull qwen2.5-coder:7b
-
-# 3. Install CodeHaven in a virtual environment
-python3 -m venv .venv
-source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
-python -m pip install -e .
-
-# 4. Optional: install Tesseract, only if you want CodeHaven to read code from pictures
-brew install tesseract           # Ubuntu or Debian: sudo apt install tesseract-ocr
-
-# 5. Optional: download an embedding model, so search also works by meaning
-ollama pull nomic-embed-text
-
-# 6. Optional: a PDF reader, only if you want to chat about PDFs
-python -m pip install pypdf      # or: brew install poppler
+# 2. Start Ollama if needed, pick a model for this computer's memory, and download it (asks first)
+codehaven --setup
 ```
 
-Step 4 is needed only for [pictures of code](#read-code-from-a-picture). Ollama runs the chat model; Tesseract is a second, separate local program that reads the text in a picture. It is not an Ollama model, so `ollama pull` does not install it. On Windows, use an installer from the [Tesseract installation page](https://tesseract-ocr.github.io/tessdoc/Installation.html) and make sure `tesseract --version` works in a new terminal.
-
-**Or let CodeHaven do steps 1, 2, and 5 for you.** After installing Ollama and CodeHaven, run `codehaven --setup`. It starts Ollama if needed, suggests a model for this computer's memory (`qwen2.5-coder:3b` under 12 GB, the tested `qwen2.5-coder:7b` up to 32 GB, `qwen2.5:14b` above), and downloads it with `ollama pull` only if you answer `y`. That download is the only time CodeHaven uses the internet. `codehaven --doctor` also names the suggested model.
+`codehaven --setup` starts Ollama if it is not running, suggests a model for this computer's memory (`qwen2.5-coder:3b` under 12 GB, the tested `qwen2.5-coder:7b` up to 32 GB, `qwen2.5:14b` above), and downloads it with `ollama pull` only if you answer `y`. That download is the only time CodeHaven uses the internet. With [pipx](https://pipx.pypa.io/), `pipx install codehaven` replaces step 1 and puts the `codehaven` command on your path without a virtual environment.
 
 After that, everything works offline. Each time, activate the environment and open the browser page:
 
 ```sh
-source .venv/bin/activate
+source ~/.codehaven-venv/bin/activate
 codehaven --gui --start-ollama
 ```
 
-`--start-ollama` starts Ollama for this run if it is not already running, on `127.0.0.1` with its cloud features off, and stops it when CodeHaven exits, so step 1 is needed only the first time. If something is missing, `codehaven --doctor` says what and prints the command that fixes it: Ollama itself, the model, and the optional tools for pictures, PDFs, isolated tests, and Git changes.
+`--start-ollama` starts Ollama for this run if it is not already running, on `127.0.0.1` with its cloud features off, and stops it when CodeHaven exits. If Ollama is already running, for example the desktop app, CodeHaven uses it as it is. If something is missing, `codehaven --doctor` says what and prints the command that fixes it: Ollama itself, the model, and the optional tools for pictures, PDFs, isolated tests, and Git changes.
 
-**A shorter install.** With [pipx](https://pipx.pypa.io/) you can skip the virtual environment and get the `codehaven` command everywhere. This downloads CodeHaven from GitHub once:
+**Optional extras**, each only if you want the feature. None of them needs a particular folder. Run the `pip` line with CodeHaven's environment activated, so `pypdf` goes where CodeHaven can use it; `brew`, `apt`, and `ollama` install for the whole computer.
 
 ```sh
-pipx install git+https://github.com/Walid-Ahmed/codehaven.git
+# Read code from pictures: Tesseract, a separate local program (not an Ollama model)
+brew install tesseract           # Ubuntu or Debian: sudo apt install tesseract-ocr
+
+# Search by meaning: a local embedding model
+ollama pull nomic-embed-text
+
+# Chat about PDFs: a PDF reader
+python -m pip install pypdf      # with the environment activated; or: brew install poppler
+```
+
+Tesseract is needed only for [pictures of code](#read-code-from-a-picture). On Windows, use an installer from the [Tesseract installation page](https://tesseract-ocr.github.io/tessdoc/Installation.html) and make sure `tesseract --version` works in a new terminal.
+
+**From a clone of this repository**, for working on CodeHaven itself, run these from the repository's own folder, because the paths are relative to it:
+
+```sh
+git clone https://github.com/Walid-Ahmed/codehaven.git
+cd codehaven
+python3 scripts/start_ollama.py   # leave this terminal open; Ctrl+C stops the server
+# in another terminal, in the same folder:
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+ollama pull qwen2.5-coder:7b
 ```
 
 ## How it is built
@@ -429,7 +437,7 @@ Names of cloud models (ending in `-cloud` or `:cloud`) are refused, and so are m
 
 ## Ollama and offline use
 
-The [startup script](https://github.com/Walid-Ahmed/codehaven/blob/main/scripts/start_ollama.py) sets `OLLAMA_NO_CLOUD=1` and binds the server to `127.0.0.1:11434`, following [Ollama's local-only instructions](https://docs.ollama.com/faq). Run it from this repository on macOS, Linux, or Windows (use `python` if that is your Python command). Leave that terminal open; Ctrl+C stops the server. Check its logs for `Ollama cloud disabled: true`.
+The [startup script](https://github.com/Walid-Ahmed/codehaven/blob/main/scripts/start_ollama.py) sets `OLLAMA_NO_CLOUD=1` and binds the server to `127.0.0.1:11434`, following [Ollama's local-only instructions](https://docs.ollama.com/faq). It is in the repository, not in the installed package, so run it from the root of a clone, on macOS, Linux, or Windows (use `python` if that is your Python command). With an installed `codehaven`, `codehaven --start-ollama` does the same for one run. Leave that terminal open; Ctrl+C stops the server. Check its logs for `Ollama cloud disabled: true`.
 
 If Ollama is already running, the script checks its local API, prints a friendly message, and exits successfully without launching a second server. It cannot change or verify that server's cloud setting. To enforce `OLLAMA_NO_CLOUD=1`, quit the existing desktop app or stop its service, then run the script again. An unrecognized listener on the port still produces an error. These environment settings apply only to a server launched by the script.
 

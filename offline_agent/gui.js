@@ -12,6 +12,7 @@ let indexing = "";
 let repoRoot = null;
 const UPLOAD_BYTES = 64000;  // The same limit as every file CodeHaven reads.
 const PICTURE_BYTES = 8000000;  // A picture of code is read into text by Tesseract on this computer.
+const DOCUMENT_BYTES = 200000000;  // A notebook or PDF; scanned PDFs are large.
 const isDocument = (file) => /\.(ipynb|pdf)$/i.test(file.name) || file.type === "application/pdf";
 const isPicture = (file) => /^image\/(png|jpeg)$/.test(file.type) || /\.(png|jpe?g)$/i.test(file.name);
 // ---- Language: English, or Arabic chosen with the button in the top bar and remembered in this browser only.
@@ -493,15 +494,16 @@ async function uploadFile(file, fromChat = false) {
     note = note || addMessage("note");
     note.classList.toggle("error", failed); note.textContent = text; scrollDown();
   };
-  if (file.size > (picture ? PICTURE_BYTES : UPLOAD_BYTES)) {
+  const limit = isDocument(file) ? DOCUMENT_BYTES : picture ? PICTURE_BYTES : UPLOAD_BYTES;
+  if (file.size > limit) {
     const size = {name: file.name, size: Math.ceil(file.size / (picture ? 1000000 : 1000))};
-    report(isDocument(file) ? t("{name} is {size} MB; CodeHaven reads notebooks and PDFs up to 8 MB.", size)
+    report(isDocument(file) ? t("{name} is {size} MB; CodeHaven reads notebooks and PDFs up to 200 MB.", size)
       : picture ? t("{name} is {size} MB; CodeHaven reads pictures up to 8 MB. Crop it to the code.", size)
       : t("{name} is {size} KB; CodeHaven reads text files up to 64 KB. Index its folder instead to ask about part of it.", size), true);
     return;
   }
   busy = true; updateComposer();
-  report(t(isDocument(file) ? "Reading {name} into text…" : picture ? "Reading the code in {name}… this takes a few seconds." : "Reading {name}…", {name: file.name}));
+  report(t(isDocument(file) ? "Reading {name} into text… a scanned PDF takes a few seconds a page." : picture ? "Reading the code in {name}… this takes a few seconds." : "Reading {name}…", {name: file.name}));
   try {
     const response = await reach("/api/upload?name=" + encodeURIComponent(file.name),
                                  {method: "POST", headers: {"Content-Type": "application/octet-stream", "X-CodeHaven-Token": TOKEN}, body: file});

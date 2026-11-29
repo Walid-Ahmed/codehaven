@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -132,6 +133,42 @@ class PdfTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "pip install pypdf"):
                 documents.read_pdf("paper.pdf", pdf(self.PAGES))
 
+    def test_a_scanned_pdf_is_read_page_by_page_with_tesseract(self):
+        calls = []
+
+        def run(command, **options):
+            """pdftoppm draws page N into page-N.png; Tesseract reads it back as "Text of page N"."""
+            calls.append(command)
+            if command[0] == "pdftoppm":
+                number = int(command[command.index("-f") + 1])
+                if number > 3:
+                    return subprocess.CompletedProcess(command, 1, b"", b"")
+                Path(command[-1] + ".png").write_bytes(b"png")
+                return subprocess.CompletedProcess(command, 0, b"", b"")
+            number = Path(command[1]).stem.split("-")[1]
+            self.assertEqual(options["env"]["OMP_THREAD_LIMIT"], "1")
+            return subprocess.CompletedProcess(command, 0, f"Text of page {number}\n".encode(), b"")
+
+        with patch.object(documents, "pdf_pages", return_value=(["", "", ""], 3)), \
+                patch.object(documents.shutil, "which", side_effect=lambda name: name), \
+                patch.object(documents.subprocess, "run", side_effect=run):
+            found = documents.read_pdf("scan.pdf", b"%PDF-1.4" + b"x" * (documents.DOCUMENT_BYTES // 4))
+        lines = found["text"].splitlines()
+        self.assertEqual([line for line in lines if line], ["===== Page 1 =====", "Text of page 1", "===== Page 2 =====",
+                                                            "Text of page 2", "===== Page 3 =====", "Text of page 3"])
+        self.assertIn("with Tesseract, because its pages are scanned pictures", found["note"])
+        self.assertEqual(sum(command[0] == "tesseract" for command in calls), 3)
+
+    def test_without_the_scan_tools_the_message_says_how_to_get_them(self):
+        with patch.object(documents, "pdf_pages", return_value=(["", "  \n"], 2)), \
+                patch.object(documents.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ValueError, "brew install poppler tesseract"):
+                documents.read_pdf("scan.pdf", b"%PDF-1.4")
+
+    def test_large_scans_are_accepted_and_the_limit_is_named(self):
+        self.assertGreaterEqual(documents.DOCUMENT_BYTES, 100_000_000)  # A 23 MB scan of 29 pages was refused at 8 MB.
+        with self.assertRaisesRegex(ValueError, "200 MB"):
+            documents.read_pdf("huge.pdf", b"%PDF-1.4" + b"x" * documents.DOCUMENT_BYTES)
 
 if __name__ == "__main__":
     unittest.main()

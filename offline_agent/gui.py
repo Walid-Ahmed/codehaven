@@ -64,6 +64,17 @@ LEFT_BEHIND = re.compile(rf"^{UPLOAD_PREFIX}(\d+)-")
 
 def running(pid):
     """Whether a process with this id is running."""
+    if os.name == "nt":  # On Windows os.kill(pid, 0) would send Ctrl+C, so the process is looked up instead.
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.get_last_error() == 5 or kernel.GetLastError() == 5  # Access denied: it exists.
+        try:
+            code = ctypes.c_ulong()
+            return not kernel.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value == 259  # STILL_ACTIVE
+        finally:
+            kernel.CloseHandle(handle)
     try:
         os.kill(pid, 0)  # Signal 0 checks that the process exists without touching it.
     except ProcessLookupError:

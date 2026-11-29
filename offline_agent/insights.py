@@ -238,3 +238,96 @@ def tour(model, workspace, knowledge=None, output=print, in_arabic=False):
         lines.append(f"{step}. {path}:1-{total} {sentence} " + (f"لماذا الآن: {reason}." if in_arabic else f"Why now: {reason}."))
         evidence.append({"path": path, "line": 1, "end_line": total, "text": path})
     return {"text": "\n".join(lines), "evidence": evidence, "files": len(order)}
+
+
+# "Explain this project", "what does this repo do?", "give me an overview of the codebase".
+OVERVIEW = re.compile(r"\b(?:explain|describe|summari[sz]e|overview\s+of|tell\s+me\s+about|what\s+(?:is|does))\s+"
+                      r"(?:this|the|my)\s+(?:project|repo|repository|codebase|code\s*base|library|package|app|application)\b"
+                      r"|\b(?:project|repo|repository|codebase)\s+overview\b", re.I)
+# Files on the map, names listed per file, README bytes shown, and the map's share of the prompt in bytes.
+MAP_FILES, MAP_NAMES, README_BYTES, MAP_BYTES, MIN_LINES = 10, 14, 900, 5000, 40
+MAP_GUIDE = ("Explain what this project is for and how its main parts fit together. Build the answer from the project map, "
+             "whose files come most used first: name the main classes and functions of the first files and say what each "
+             "one does and how they work together, with path:line citations. In points, give one entry for each of them. "
+             "The README excerpt is context; do not answer by describing the README, license, packaging, or tests.")
+
+
+def overview_requested(task):
+    """True for a request to explain the whole project, unless it names something narrower, such as a tour."""
+    return OVERVIEW.search(task) is not None and requested(task) is None
+
+
+# Folders that hold tooling, docs, or examples rather than the project itself, and names of files that only support it.
+NOT_MAIN = re.compile(r"(?:^|/)(?:docs?|docs_src|examples?|scripts?|benchmarks?|bin|tools?|build|dist|sandbox|"
+                      r"\.github|\.husky|fixtures?|vendor|third_party|node_modules)/")
+HELPER = re.compile(r"(?:^|/)_?(?:utils?|helpers?|compat|_internal_utils|constants|types|typing|exceptions|errors|"
+                    r"version|__version__|status_codes|structures|globals|env)\.\w+$|\w+Errors?\.\w+$|\.d\.[cm]?ts$"
+                    r"|^(?:setup|noxfile|fabfile|conftest|pdm_build|gulpfile|Gruntfile|webpack\.config|rollup\.config)\.\w+$")
+
+
+def main_files(texts, edges):
+    """The code files that matter most: the largest and most imported, ahead of helpers; tests and tooling are left out.
+
+    An import from a package entry point (__init__, index, main) counts for more: that is usually the public surface.
+    Helper, private, and very short modules (utils, compat, _impl, exceptions) come last, because they support the rest.
+    """
+    candidates = [path for path in texts if not is_test(path) and not NOT_MAIN.search(path)]
+    known = set(candidates)
+    score = dict.fromkeys(candidates, 0)
+    for source, targets in edges.items():
+        if source not in known:
+            continue
+        entry = Path(source).stem.lower() in ("__init__", "index", "main", "__main__")
+        for target in targets:
+            if target in score and target != source:
+                score[target] += 3 if entry else 1
+    def rank(path):
+        """Support files last; then the most code, where each file that imports it counts as 60 lines."""
+        name = Path(path).name
+        support = (HELPER.search(path) is not None or "/helpers/" in path or name.startswith("_")
+                   or len(texts[path].splitlines()) < MIN_LINES)
+        return (support, -(len(texts[path].splitlines()) + 60 * score[path]), path)
+    return sorted(candidates, key=rank)[:MAP_FILES]
+
+
+def project_map(workspace, knowledge=None):
+    """(text, evidence rows) for a whole-project explanation: the README's opening and the main code files with what they define."""
+    texts = code_files(workspace)
+    dependencies = getattr(knowledge, "dependencies", None)
+    files = main_files(texts, dependencies.edges if dependencies else {})
+    if not files:
+        return "", []
+    spans = spans_of(knowledge)
+    lines, rows, size = [], [], 0
+    readme = next((name for name in workspace.files() if name.lower() in ("readme.md", "readme.rst", "readme.txt", "readme")), None)
+    if readme:
+        try:
+            opening = workspace.read(readme).encode()[:README_BYTES].decode(errors="ignore").rstrip()
+            lines.append(f"README excerpt ({readme}, for context):\n{opening}\n")
+            size += len(opening) + 40
+        except (ValueError, OSError, UnicodeError):
+            pass
+    lines.append(f"Project map: {len(files)} main code files of {len(texts)}, in reading order from the entry point; "
+                 "each lists the classes and functions it defines with their lines.")
+    for path in files:
+        text = texts[path]
+        source = text.splitlines()
+        found = parts(path, text, spans.get(path))[0]
+        # Classes and top-level functions; methods only when the file has nothing else to show.
+        top = [part for part in found if "." not in part["name"]] or found
+        public = [part for part in top if not part["name"].rsplit(".", 1)[-1].startswith("_")] or top
+        shown = public[:MAP_NAMES]
+        about = first_words(text)
+        about = "" if re.match(r"(?:copyright|\(c\)|license|spdx|eslint|@license|-\*-)", about, re.I) else about
+        entry = (f"- {path} ({len(source)} lines)" + (f": {about}" if about else "") + "\n"
+                 + ("  defines: " + ", ".join(f"{part['name']} ({part['start']}-{part['end']})" for part in shown)
+                    + (f", and {len(public) - len(shown)} more" if len(public) > len(shown) else "") if shown else "  defines no named parts"))
+        if size + len(entry) > MAP_BYTES:
+            break
+        size += len(entry)
+        lines.append(entry)
+        for part in shown:
+            # The whole part, since the map lists its line range and an answer may cite that range.
+            rows.append({"path": path, "line": part["start"], "end_line": part["end"],
+                         "text": "\n".join(source[part["start"] - 1:part["end"]]) or part["name"]})
+    return "\n".join(lines), rows

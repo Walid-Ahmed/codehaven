@@ -173,19 +173,21 @@ In normal use, v0.14 asks the model once to correct an answer that fails CodeHav
 
 ### Whole-project questions (v0.14)
 
-The `overview` suite asks the questions people ask first, across all seven repositories: "Explain this project" on each, plus a tour, the libraries, and the impact of a change on FastAPI. Same model, `--retry`, 2026-11-28:
+The `overview` suite asks the questions people ask first, across all seven repositories: "Explain this project" on each, plus a tour, the libraries, and the impact of a change on FastAPI. Same model, `--retry`, one run each, before the project map on 2026-11-28 and with it on 2026-11-29:
 
-| Question | Passed |
-|---|---|
-| Explain this project (7 repositories) | 1/7 (cobra) |
-| Project tour (FastAPI) | yes |
-| Which libraries (FastAPI) | yes |
-| What breaks if I change `solve_dependencies` (FastAPI) | yes |
-| All | 4/10 |
+| Question | Before | With the project map |
+|---|---|---|
+| Explain this project (7 repositories) | 1/7 | 6/7 (all but flask) |
+| Project tour (FastAPI) | yes | yes |
+| Which libraries (FastAPI) | yes | yes |
+| What breaks if I change `solve_dependencies` (FastAPI) | yes, after the check was fixed | yes |
+| All, correct | 4/10 | 9/10 |
+| All, correct and verified | 4/10 | 8/10 |
 
-- **"Explain this project" is the weak spot.** The answers describe the README, license, and packaging, and miss the concepts the code is built around: `Session` and adapters in requests, middleware and the router in express, blueprints and WSGI in flask, interceptors in axios. The model is shown the top-level files, not the modules that matter, so it summarizes what it was shown.
-- **The other three answers are built from the code without the model** (the impact answer and the libraries) or follow the reading order (the tour), and all pass.
-- **One check was wrong and is fixed.** The impact question expected a test file, but no FastAPI test names `solve_dependencies`, and the answer says so. The check now asks for `get_request_handler`, a real caller; the answer passed it on a rerun.
+- **Why "Explain this project" failed.** The model was shown the first 40 paths, which in these repositories are docs, images, and tests, and reference excerpts that matched the words "this project": the README. It never saw the main code, so it described the README, license, and packaging and missed `Session` and the adapters in requests, middleware and the router in express, and interceptors in axios.
+- **What v0.14 shows it instead.** A whole-project question now gets a project map built by parsing: the README's opening, then the ten main code files, most used first, each with the classes and functions it defines and their lines. Tests, tooling folders (`bin/`, `scripts/`, `docs/`), and type declarations are left out, and helpers such as `utils` and `compat` come last. Each part's whole line range is evidence, so an answer citing `models.py:230-310` for `Request` is verified.
+- **The one still missed** is flask: the answer names the app and the CLI but not routes, blueprints, or WSGI. Two of the six right answers are unverified: one cites a README section by a name the README does not use, and one cites all 4,439 lines of FastAPI's `routing.py`.
+- **One check was wrong and is fixed.** The impact question expected a test file, but no FastAPI test names `solve_dependencies`, and the answer says so. The check now asks for `get_request_handler`, a real caller.
 
 ### Other models
 

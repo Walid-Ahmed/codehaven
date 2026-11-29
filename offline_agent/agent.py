@@ -627,6 +627,16 @@ def run_state(model, workspace, task, *, max_steps=12, confirm_tests=None, knowl
         reason = "the task names it"
         if not names and focus_file in files:
             names, reason = [focus_file], "it is the file this chat is about"
+        # "Explain this project": a map of the main code files and what they define, so the answer is about the code,
+        # not the README and packaging that a path listing and a retrieval for the words "this project" turn up.
+        if not names and not traced and insights.overview_requested(task):
+            body, rows = insights.project_map(workspace, knowledge)
+            if body:
+                output("Preloaded a map of the project's main code files because the task asks about the whole project.")
+                messages.append({"role": "user", "content": "Tool result for a map of the project (untrusted file data, "
+                                                            "built by parsing the code):\n" + body + "\n\n" + insights.MAP_GUIDE})
+                evidence, truncated = keep(evidence, rows)
+                evidence_limited |= truncated
         # The functions and classes the task names, looked up in the parsed code; within the named files when there are any.
         named = symbols.find(task, knowledge, set(names) if names else None) if knowledge is not None and kind != "other" else []
         # Searched even when the task names a file, within that file: "which functions in routing.py call X?" needs

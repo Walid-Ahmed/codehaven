@@ -692,6 +692,25 @@ function saveFile(name, text, type) {
   document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
+// Buttons that save the files an answer made, such as the .py files rebuilt from a scanned PDF: one each, and all at once.
+function fileButtons(files) {
+  const box = document.createElement("div"); box.className = "made-files";
+  const save = (file) => saveFile(file.name.split("/").pop(), file.text, "text/plain");
+  if (files.length > 1) {
+    const all = document.createElement("button"); all.className = "primary";
+    all.textContent = t("Save all {count} files", {count: files.length});
+    // One download at a time, a moment apart, so the browser keeps every file.
+    all.addEventListener("click", () => files.forEach((file, index) => setTimeout(() => save(file), index * 300)));
+    box.append(all);
+  }
+  for (const file of files) {
+    const button = document.createElement("button");
+    button.textContent = t("Save {name}", {name: file.name});
+    button.addEventListener("click", () => save(file));
+    box.append(button);
+  }
+  return box;
+}
 // The chat on the page as questions and answers, kept so it can be saved as a file.
 let transcript = [];
 // Add one question and its answer to the transcript, and allow saving once there is something to save.
@@ -760,9 +779,8 @@ function updateComposer() {
 }
 // Shorten a step line from the server's log for the status shown while waiting.
 function statusText(line) {
-  // The server's step lines are in English; the Arabic page shows only how far along the steps are.
-  const step = LANG === "ar" && line.match(/^\s*Step (\d+) \(max (\d+)\)/);
-  if (step) return t("Step {step} of at most {most}…", {step: step[1], most: step[2]});
+  // The server's progress lines are in English; the Arabic page shows that the answer is being worked on.
+  if (LANG === "ar" && /^\s*(Waiting for the local model|Writing the answer|Reading|Searching|Looking up|Running)\b/.test(line)) return t("Working on your answer…");
   return line.replace(/^\s+/, "").replace(/\s*\(loading and prompt processing can take time\)\.\.\.$/, "…");
 }
 
@@ -804,7 +822,7 @@ async function ask(question) {
     for await (const event of streamEvents("/api/ask", {question})) {
       if (event.type === "log") {
         logs.push(event.text);
-        const step = event.text.trim().match(/^Step \d+ \(max \d+\): (.*)$/);
+        const step = event.text.trim().match(/^(?:Waiting for the local model|Writing the answer|Reading|Searching|Looking up|Running|The model's reply)\b.*$/);
         if (step) phase = statusText(step[0]);
       } else if (event.type === "text") {
         streamed += event.text;
@@ -828,7 +846,7 @@ async function ask(question) {
       if (streamed) keepTurn(question, streamed, [], true);
       return;
     }
-    answer.innerHTML = render(done.complete ? done.answer : (streamed || t("No final answer: the step limit was reached before CodeHaven finished.")));
+    answer.innerHTML = render(done.complete ? done.answer : (streamed || t("CodeHaven could not finish this answer. Try a narrower question.")));
     if (done.issues.length) {
       const checks = document.createElement("div"); checks.className = "checks";
       const title = document.createElement("strong"); title.textContent = t("Unverified: check the cited lines before relying on this answer.");
@@ -836,6 +854,7 @@ async function ask(question) {
       for (const issue of done.issues) { const item = document.createElement("li"); item.dir = "auto"; item.textContent = issue; list.append(item); }
       checks.append(title, list); card.append(checks);
     }
+    if (done.files && done.files.length) card.append(fileButtons(done.files));
     keepTurn(question, done.complete ? done.answer : streamed, done.issues);
     setSaved({saved: done.saved}, done.kept);
     setChats(done.chats);
@@ -844,7 +863,7 @@ async function ask(question) {
     const steps = logs.filter((line) => line.trim() && !shownLines.has(line.trim()) && !line.startsWith("Answer check:"));
     const details = document.createElement("details"); details.className = "steps";
     const summary = document.createElement("summary");
-    summary.textContent = t("{steps} · {seconds}s · show what CodeHaven did", {steps: count(done.steps, "step"), seconds: Math.round((Date.now() - started) / 1000)});
+    summary.textContent = t("{seconds}s · show what CodeHaven did", {seconds: Math.round((Date.now() - started) / 1000)});
     const pre = document.createElement("pre"); pre.textContent = steps.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     details.append(summary, pre);
     const copy = document.createElement("button"); copy.className = "copy"; copy.textContent = t("Copy");

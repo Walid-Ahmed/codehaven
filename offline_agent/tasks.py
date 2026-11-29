@@ -131,11 +131,6 @@ def section_note(start, end, next_start, total):
             f"\"{end + 1}-{min(next_start - 1, end + end - start + 1)}\"")
 
 
-def step_label(step, max_steps):
-    """Progress label such as "Step 2 (max 12)": the limit is a ceiling, not the planned number of steps."""
-    return f"Step {step} (max {max_steps})"
-
-
 def page_note(start, end, total):
     """Header for a page of a file, naming the next range when lines remain."""
     remaining = (f"; {total - end} more lines, request content \"{end + 1}-{min(total, end + end - start + 1)}\""

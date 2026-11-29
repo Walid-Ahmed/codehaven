@@ -480,7 +480,8 @@ class App:
                             "complete": answer is not None, "issues": state.get("issues", []),
                             "remembered": len(session.turns), "memory": session.TURNS,
                             "kept": session.saved, "saved": len(session.memory.notes) if session.memory else 0,
-                            "chats": chats.listing() if chats is not None else []})
+                            "chats": chats.listing() if chats is not None else [],
+                            "files": state.get("made_files", [])})
             except Stopped:
                 # Nothing was recorded: a stopped question is not remembered by follow-ups, saved, or kept in a chat.
                 events.put({"type": "stopped", "remembered": len(session.turns), "memory": session.TURNS})

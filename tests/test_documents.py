@@ -137,7 +137,7 @@ class PdfTests(unittest.TestCase):
         calls = []
 
         def run(command, **options):
-            """pdftoppm draws page N into page-N.png; Tesseract reads it back as "Text of page N"."""
+            """pdftoppm draws page N into page-N.png; Tesseract reads it back as the words "Text of page N"."""
             calls.append(command)
             if command[0] == "pdftoppm":
                 number = int(command[command.index("-f") + 1])
@@ -147,14 +147,18 @@ class PdfTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, b"", b"")
             number = Path(command[1]).stem.split("-")[1]
             self.assertEqual(options["env"]["OMP_THREAD_LIMIT"], "1")
-            return subprocess.CompletedProcess(command, 0, f"Text of page {number}\n".encode(), b"")
+            # Tesseract's word table: a header, then one row per word with its position.
+            rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"]
+            for index, word in enumerate(["Text", "of", "page", number]):
+                rows.append(f"5\t1\t1\t1\t1\t{index + 1}\t{10 + 60 * index}\t10\t50\t12\t95\t{word}")
+            return subprocess.CompletedProcess(command, 0, ("\n".join(rows) + "\n").encode(), b"")
 
         with patch.object(documents, "pdf_pages", return_value=(["", "", ""], 3)), \
                 patch.object(documents.shutil, "which", side_effect=lambda name: name), \
                 patch.object(documents.subprocess, "run", side_effect=run):
             found = documents.read_pdf("scan.pdf", b"%PDF-1.4" + b"x" * (documents.DOCUMENT_BYTES // 4))
         lines = found["text"].splitlines()
-        self.assertEqual([line for line in lines if line], ["===== Page 1 =====", "Text of page 1", "===== Page 2 =====",
+        self.assertEqual([" ".join(line.split()) for line in lines if line], ["===== Page 1 =====", "Text of page 1", "===== Page 2 =====",
                                                             "Text of page 2", "===== Page 3 =====", "Text of page 3"])
         self.assertIn("with Tesseract, because its pages are scanned pictures", found["note"])
         self.assertEqual(sum(command[0] == "tesseract" for command in calls), 3)

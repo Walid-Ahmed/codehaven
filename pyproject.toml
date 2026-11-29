@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codehaven"
-version = "0.14.1"
+version = "0.14.2"
 description = "CodeHaven: a read-only, offline assistant for understanding code. Your code. Your machine. No API fees."
 requires-python = ">=3.10"
 readme = "README.md"

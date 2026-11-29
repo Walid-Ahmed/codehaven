@@ -142,6 +142,53 @@ All seven real repositories and the two small sets were run again on v0.13.0. Th
 
 On the first three repositories and FastAPI the trade-off table above now reads 39 of 41 and 2 of 5. On the held-out three, correct answers that pass the checks went from 25 of 29 to 24 (the Flask port), and wrong answers marked unverified stayed at 2 of 5, one caught by a value and one, `CheckErr`, no longer caught. The small sets did not change: their values are on the cited lines.
 
+### Fitting the reference excerpts to the prompt (v0.14)
+
+Before v0.14, CodeHaven retrieved reference excerpts for every question, then preloaded the files and definitions the question names. When those filled the 12 KB prompt, compaction replaced the excerpts, the oldest message, with a one-line stub, so they were found for nothing and the model was told to fetch them again. That happened on 22 of the 80 real-repository questions. v0.14 retrieves again with the room that is left, or leaves the excerpts out when not even 2 KB is left (2 of the 80).
+
+The 22 affected questions, on `qwen2.5-coder:7b`, one run each, before and after, on 2026-11-27 and 2026-11-28:
+
+| Code | Correct | Correct and verified | Time for the 22 |
+|---|---|---|---|
+| v0.13 (excerpts compacted away) | 19/22 | 18/22 | 2,524 s |
+| v0.14 (excerpts fitted) | 20/22 | 19/22 | 1,601 s |
+
+- **One more answer right.** "Which functions in routing.py call solve_dependencies?" on FastAPI is now answered right and verified.
+- **No answer lost.** The two FastAPI questions still wrong (the default OpenAPI version, and the default title and version) were wrong before too. One Flask answer changed from verified to unverified and one the other way round, so the verified count moved by one.
+- **Faster, with a caveat.** The prompt is smaller, so Ollama processes less of it, but the first run shared the machine with other work, so read the time difference as a trend, not a measurement.
+
+### Retrying an answer that fails its checks (v0.14)
+
+In normal use, v0.14 asks the model once to correct an answer that fails CodeHaven's own checks. `--retry` turns that on in an eval. The first three suites, on `qwen2.5-coder:7b`, one run each, on 2026-11-28:
+
+| Suite | Correct | Correct and verified | Time |
+|---|---|---|---|
+| requests | 12/12 | 11/12 | 593 s |
+| click | 10/11 | 10/11 | 611 s |
+| express | 10/11 | 10/11 | 331 s |
+| All three | 32/34 | 31/34 | 1,535 s |
+
+- **The one click miss** is the ANSI code click uses for red: the answer does not give 31.
+- **The one express miss** is the follow-up "How does req.subdomains compute its result?": the answer passed CodeHaven's checks but leaves out the default offset of 2. A retry fixes what the checks see, not what they cannot see.
+
+### Whole-project questions (v0.14)
+
+The `overview` suite asks the questions people ask first, across all seven repositories: "Explain this project" on each, plus a tour, the libraries, and the impact of a change on FastAPI. Same model, `--retry`, one run each, before the project map on 2026-11-28 and with it on 2026-11-29:
+
+| Question | Before | With the project map |
+|---|---|---|
+| Explain this project (7 repositories) | 1/7 | 6/7 (all but flask) |
+| Project tour (FastAPI) | yes | yes |
+| Which libraries (FastAPI) | yes | yes |
+| What breaks if I change `solve_dependencies` (FastAPI) | yes, after the check was fixed | yes |
+| All, correct | 4/10 | 9/10 |
+| All, correct and verified | 4/10 | 8/10 |
+
+- **Why "Explain this project" failed.** The model was shown the first 40 paths, which in these repositories are docs, images, and tests, and reference excerpts that matched the words "this project": the README. It never saw the main code, so it described the README, license, and packaging and missed `Session` and the adapters in requests, middleware and the router in express, and interceptors in axios.
+- **What v0.14 shows it instead.** A whole-project question now gets a project map built by parsing: the README's opening, then the ten main code files, most used first, each with the classes and functions it defines and their lines. Tests, tooling folders (`bin/`, `scripts/`, `docs/`), and type declarations are left out, and helpers such as `utils` and `compat` come last. Each part's whole line range is evidence, so an answer citing `models.py:230-310` for `Request` is verified.
+- **The one still missed** is flask: the answer names the app and the CLI but not routes, blueprints, or WSGI. Two of the six right answers are unverified: one cites a README section by a name the README does not use, and one cites all 4,439 lines of FastAPI's `routing.py`.
+- **One check was wrong and is fixed.** The impact question expected a test file, but no FastAPI test names `solve_dependencies`, and the answer says so. The check now asks for `get_request_handler`, a real caller.
+
 ### Other models
 
 The same 34 real-repository questions, the same code (v0.11.0), one run each on 2026-11-22. Per suite, in the order requests, click, express: the 14B model 12, 10, 9; llama3 10, 7, 8; the 0.5B model 5, 2, 6.

@@ -90,6 +90,38 @@ class InsightTests(unittest.TestCase):
         self.assertIn("could not find imports", found["text"])
         self.assertIn("Start with README.md", found["text"])
 
+    def test_overview_requests_are_recognised(self):
+        for task in ("Explain this project", "What does this repo do?", "Describe the codebase", "Give me a project overview",
+                     "Tell me about this library"):
+            self.assertTrue(insights.overview_requested(task), task)
+        for task in ("Explain the tests", "How does Store.add work?", "Give me a project tour", "What is untested?"):
+            self.assertFalse(insights.overview_requested(task), task)
+
+    def test_the_project_map_lists_the_main_code_and_what_it_defines(self):
+        text, rows = insights.project_map(self.workspace, self.knowledge)
+        self.assertIn("README excerpt (README.md, for context):\n# Shop", text)
+        self.assertIn("- main.py (7 lines): Start the shop.\n  defines: main (6-7)", text)
+        self.assertIn("- shop/store.py (12 lines)\n  defines: Store (4-12)", text)
+        self.assertIn("with_tax (1-2), discount (5-6)", text)
+        self.assertNotIn("tests/", text)
+        # Most used first: pricing.py is imported by two files, store.py by one, and main.py by none.
+        self.assertLess(text.index("shop/pricing.py"), text.index("shop/store.py"))
+        self.assertLess(text.index("shop/store.py"), text.index("- main.py"))
+        store = next(row for row in rows if row["path"] == "shop/store.py")
+        self.assertEqual((store["line"], store["end_line"]), (4, 12))  # The range the map lists, so citing it is supported.
+        self.assertTrue(store["text"].startswith("class Store:\n    def add(self, item):"))
+
+    def test_explain_this_project_shows_the_map_to_the_model(self):
+        reply = {"action": "finish", "path": "", "message": "", "content": "A shop: Store holds items.",
+                 "points": [{"path": "shop/store.py", "name": "Store", "text": "Holds the items."}]}
+        model = ScriptedModel([reply] * 4)
+        session = Session(model, self.workspace, knowledge=self.knowledge, output=lambda _l: None)
+        session.ask("Explain this project")
+        prompt = "\n".join(message["content"] for message in model.prompts[0])
+        self.assertIn("Tool result for a map of the project", prompt)
+        self.assertIn(insights.MAP_GUIDE, prompt)
+        session.ask("How does Store.add work?")  # Not a whole-project question: no map.
+        self.assertNotIn("map of the project", "\n".join(message["content"] for message in model.prompts[-1]))
 
 if __name__ == "__main__":
     unittest.main()

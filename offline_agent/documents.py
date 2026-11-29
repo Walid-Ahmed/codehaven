@@ -9,29 +9,39 @@ Outputs, pictures, and widget state are left out. A Python notebook becomes a .p
 
 A PDF's text is read by pypdf when that package is installed, or else by the pdftotext program (part of
 Poppler). Either works offline. Each page starts with a "===== Page N =====" line, so a cited line can be
-found on its page. A scanned PDF holds pictures, not text; a screenshot of the page can be read instead.
+found on its page. A scanned PDF holds pictures, not text: when no page has text, each page is drawn as a
+picture by pdftoppm (also part of Poppler) and read by Tesseract, the same local program that reads screenshots.
 
 A document longer than CodeHaven reads at once (64 KB of text) is cut at a cell or page boundary, and the
 result says how much was kept.
 """
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .workspace import MAX_BYTES
 
-DOCUMENT_BYTES = 8_000_000  # The largest notebook or PDF accepted; the text read from it is far smaller.
+DOCUMENT_BYTES = 200_000_000  # The largest notebook or PDF accepted; scans are large, and the text read from them is small.
 # The most pages read from one PDF, and the longest pdftotext may run.
 PDF_PAGES, PDF_SECONDS = 300, 60
+# A scanned PDF: the most pages read by Tesseract, the resolution each page is drawn at, and the longest one page may take.
+SCAN_PAGES, SCAN_DPI, SCAN_SECONDS = 60, 200, 90
+SCAN_WORKERS = 6  # Pages read at the same time, at most one per processor core.
 EXTENSIONS = {"python": ".py", "javascript": ".js", "typescript": ".ts", "r": ".r", "julia": ".jl", "ruby": ".rb",
               "scala": ".scala", "bash": ".sh", "go": ".go", "rust": ".rs", "java": ".java", "kotlin": ".kt"}
 PDF_HELP = ("Reading a PDF needs pypdf or pdftotext on this computer, and neither was found. Install one once while "
             "online: `python -m pip install pypdf`, or Poppler (`brew install poppler`; Ubuntu or Debian: "
             "`sudo apt install poppler-utils`). Everything else keeps working.")
+SCAN_HELP = ("No text was found in this PDF, so it is probably scanned pages, which are pictures. CodeHaven can read them "
+             "with two free programs on this computer, installed once while online: Poppler and Tesseract (macOS: "
+             "`brew install poppler tesseract`; Ubuntu or Debian: `sudo apt install poppler-utils tesseract-ocr`). "
+             "After that it works offline.")
 
 
 def kind(name, data):
@@ -150,11 +160,58 @@ def pdf_pages(data):
     return pages, len(pages)
 
 
+def scanned_pages(data, room, total):
+    """The text of a scanned PDF's first pages, until room bytes are used or SCAN_PAGES are read. Returns (pages, total).
+
+    Each page is drawn as a grey picture by pdftoppm and read by Tesseract as ordinary text. Several pages are read
+    at once, one Tesseract per processor core, in order, so the text stays in page order.
+    """
+    drawer, reader = shutil.which("pdftoppm"), shutil.which("tesseract")
+    if drawer is None or reader is None:
+        raise ValueError(SCAN_HELP)
+    # One thread per Tesseract: several single-threaded readers are faster than one that splits a page.
+    env = {**os.environ, "OMP_THREAD_LIMIT": "1"}
+    with tempfile.TemporaryDirectory(prefix="codehaven-scan-") as folder:  # Readable by this user only; deleted after.
+        copy = Path(folder, "document.pdf")
+        copy.write_bytes(data)
+
+        def page_text(number):
+            """One page's text, or None when it cannot be drawn or read."""
+            picture = Path(folder, f"page-{number}")
+            try:
+                drawn = subprocess.run([drawer, "-f", str(number), "-l", str(number), "-r", str(SCAN_DPI), "-gray",
+                                        "-png", "-singlefile", str(copy), str(picture)],
+                                       capture_output=True, timeout=SCAN_SECONDS, stdin=subprocess.DEVNULL, cwd=folder)
+                if drawn.returncode != 0 or not picture.with_suffix(".png").exists():
+                    return None
+                done = subprocess.run([reader, str(picture.with_suffix(".png")), "stdout", "-l", "eng"], env=env,
+                                      capture_output=True, timeout=SCAN_SECONDS, stdin=subprocess.DEVNULL, cwd=folder)
+                return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+            except (subprocess.TimeoutExpired, OSError):
+                return None
+            finally:
+                picture.with_suffix(".png").unlink(missing_ok=True)
+
+        pages, size, workers = [], 0, max(1, min(SCAN_WORKERS, os.cpu_count() or 1))
+        last = min(total or SCAN_PAGES, SCAN_PAGES)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for start in range(1, last + 1, workers):
+                for text in pool.map(page_text, range(start, min(start + workers, last + 1))):
+                    if text is None or size > room:
+                        return pages, total
+                    pages.append(text)
+                    size += len(text.encode()) + 32
+    return pages, total
+
+
 def read_pdf(name, data):
     """Turn a PDF's text into one text file. Returns {"name", "text", "source", "kind", "note"}."""
     if len(data) > DOCUMENT_BYTES:
         raise ValueError(f"Only PDFs up to {DOCUMENT_BYTES // 1_000_000} MB can be read.")
     pages, total = pdf_pages(data)
+    scanned = bool(pages) and not any(page.strip() for page in pages)
+    if scanned:
+        pages, total = scanned_pages(data, MAX_BYTES, total)
     blocks, kept, size = [], 0, 0
     for number, page in enumerate(pages, 1):
         lines = [line.rstrip() for line in page.replace("\0", "").splitlines()]
@@ -171,12 +228,17 @@ def read_pdf(name, data):
         size += len(block.encode()) + 1
         kept += 1
     if not any(block.split("\n", 1)[1].strip() for block in blocks):
-        raise ValueError("No text was found in this PDF. It may be scanned pages, which are pictures: attach a "
-                         "screenshot of the page instead and CodeHaven reads the code in it."
-                         if pages else "This PDF has no pages to read.")
-    note = (f"Read {kept} page{'s' if kept != 1 else ''} of text from the PDF {name}. Each page starts with a line naming "
-            "its number. Columns, tables, and code can lose their layout, so check anything that matters against the PDF.")
-    if kept < total:
+        raise ValueError("No text could be read from the scanned pages of this PDF; the scan may be too faint or blurred."
+                         if scanned else "No text was found in this PDF." if pages else "This PDF has no pages to read.")
+    note = (f"Read {kept} page{'s' if kept != 1 else ''} of text from the PDF {name}"
+            + (" with Tesseract, because its pages are scanned pictures" if scanned else "")
+            + ". Each page starts with a line naming its number. Columns, tables, and code can lose their layout"
+            + (", and scanned text can have misread words" if scanned else "")
+            + ", so check anything that matters against the PDF.")
+    if scanned and kept < total:
+        note += (f" Pages 1-{kept} of {total} were read, the most that fit in the {MAX_BYTES // 1000} KB CodeHaven reads at "
+                 f"once (at most {SCAN_PAGES} scanned pages).")
+    elif kept < total:
         note += f" Only pages 1-{kept} of {total} fit in the {MAX_BYTES // 1000} KB CodeHaven reads at once."
     return {"name": stem(name) + ".txt", "text": "\n".join(blocks), "source": name, "kind": "pdf", "note": note}
 

@@ -80,7 +80,7 @@ codehaven --gui --start-ollama
 
 `--start-ollama` starts Ollama for this run if it is not already running, on `127.0.0.1` with its cloud features off, and stops it when CodeHaven exits. If Ollama is already running, for example the desktop app, CodeHaven uses it as it is. If something is missing, `codehaven --doctor` says what and prints the command that fixes it: Ollama itself, the model, and the optional tools for pictures, PDFs, isolated tests, and Git changes.
 
-**Optional extras**, each only if you want the feature:
+**Optional extras**, each only if you want the feature. None of them needs a particular folder. Run the `pip` line with CodeHaven's environment activated, so `pypdf` goes where CodeHaven can use it; `brew`, `apt`, and `ollama` install for the whole computer.
 
 ```sh
 # Read code from pictures: Tesseract, a separate local program (not an Ollama model)
@@ -90,7 +90,7 @@ brew install tesseract           # Ubuntu or Debian: sudo apt install tesseract-
 ollama pull nomic-embed-text
 
 # Chat about PDFs: a PDF reader
-python -m pip install pypdf      # or: brew install poppler
+python -m pip install pypdf      # with the environment activated; or: brew install poppler
 ```
 
 Tesseract is needed only for [pictures of code](#read-code-from-a-picture). On Windows, use an installer from the [Tesseract installation page](https://tesseract-ocr.github.io/tessdoc/Installation.html) and make sure `tesseract --version` works in a new terminal.

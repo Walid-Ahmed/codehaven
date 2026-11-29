@@ -828,10 +828,12 @@ def make_handler(app, token, port_holder):
         def upload(self):
             """The raw bytes of an uploaded file. Bodies over the picture limit are refused without being read."""
             length = int(self.headers.get("Content-Length") or 0)
-            if not 0 <= length <= ocr.IMAGE_BYTES:  # Text files have a smaller limit, checked once the bytes are seen.
+            # The largest kind of upload; text files and pictures have smaller limits, checked once the bytes are seen.
+            if not 0 <= length <= max(ocr.IMAGE_BYTES, documents.DOCUMENT_BYTES):
                 self.close_connection = True  # The body is not read, so the connection cannot be reused.
-                raise ValueError(f"Only text files up to {MAX_BYTES // 1000} KB, and pictures, notebooks, and PDFs up "
-                                 f"to {ocr.IMAGE_BYTES // 1_000_000} MB, can be uploaded.")
+                raise ValueError(f"Only text files up to {MAX_BYTES // 1000} KB, pictures up to "
+                                 f"{ocr.IMAGE_BYTES // 1_000_000} MB, and notebooks and PDFs up to "
+                                 f"{documents.DOCUMENT_BYTES // 1_000_000} MB can be uploaded.")
             return self.rfile.read(length)
 
         def do_POST(self):

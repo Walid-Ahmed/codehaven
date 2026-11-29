@@ -4,7 +4,7 @@
 
 *Your code. Your machine. No API fees.*
 
-![CodeHaven: working locally, with offline coding, privacy, and no API fees.](docs/assets/codehaven-working-preview.png)
+![CodeHaven: working locally, with offline coding, privacy, and no API fees.](https://raw.githubusercontent.com/Walid-Ahmed/codehaven/main/docs/assets/codehaven-working-preview.png)
 
 CodeHaven is a read-only assistant for understanding code. Point it at a project, ask a question in plain English, and get an answer that cites the exact lines it relies on. One click shows you those lines. It runs on a local [Ollama](https://ollama.com/) model (`qwen2.5-coder:7b` by default), so there is no cloud service, no account, and no bill.
 
@@ -15,9 +15,9 @@ CodeHaven is a read-only assistant for understanding code. Point it at a project
 | **Checked** | Line numbers are looked up in the real file, never taken from the model. An answer it cannot back up is marked **Unverified**. |
 | **Free** | It runs on a model you download once. After that it works with the network unplugged. |
 
-![The CodeHaven page: a repository and model chosen in the sidebar, and an answer that explains how to fix Store.low_stock, citing inventory/store.py:27-29.](docs/assets/codehaven-gui.png)
+![The CodeHaven page: a repository and model chosen in the sidebar, and an answer that explains how to fix Store.low_stock, citing inventory/store.py:27-29.](https://raw.githubusercontent.com/Walid-Ahmed/codehaven/main/docs/assets/codehaven-gui.png)
 
-Watch the [narrated demo video on YouTube](https://youtu.be/d18wHCz8LFs) (or the [video file](docs/assets/codehaven-demo.mp4) in this repository), or read on.
+Watch the [narrated demo video on YouTube](https://youtu.be/d18wHCz8LFs) (or the [video file](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/assets/codehaven-demo.mp4) in this repository), or read on.
 
 ## What you can ask
 
@@ -53,7 +53,7 @@ In the browser page you can also draw a **structure map** of your files, make **
 - Features: [Git changes](#explain-your-git-changes) · [File review](#review-a-file) · [Test gaps and project tour](#test-gaps-and-a-project-tour) · [Call trace](#trace-a-function) · [Notebooks and PDFs](#notebooks-and-pdfs) · [Pictures of code](#read-code-from-a-picture) · [Long-term memory](#long-term-memory) · [Saved chats](#saved-chats) · [Search by meaning](#search-by-meaning) · [Arabic](#ask-in-arabic) · [VS Code](#use-it-from-vs-code)
 - Reference: [Choosing a model](#choosing-a-model) · [Ollama and offline use](#ollama-and-offline-use) · [What v0.14 does](#what-v014-does) · [File exclusions](#file-exclusions) · [RAG](#local-reference-knowledge-base-rag) · [Speed](#local-inference-speed) · [Search](#search-file-contents) · [Isolated tests](#run-isolated-project-tests) · [Limits](#current-limits)
 - [Development](#development)
-- [Technical report](docs/TECHNICAL_REPORT.md)
+- [Technical report](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/TECHNICAL_REPORT.md)
 
 ## Get started
 
@@ -102,9 +102,9 @@ pipx install git+https://github.com/Walid-Ahmed/codehaven.git
 
 ## How it is built
 
-![CodeHaven architecture: the browser page and terminal feed a request router, which sends a request to a purpose-built helper or to the LangGraph agent loop with its five actions; local knowledge supplies passages; answer checks run before the cited answer is shown.](docs/assets/codehaven-architecture.svg)
+![CodeHaven architecture: the browser page and terminal feed a request router, which sends a request to a purpose-built helper or to the LangGraph agent loop with its five actions; local knowledge supplies passages; answer checks run before the cited answer is shown.](https://raw.githubusercontent.com/Walid-Ahmed/codehaven/main/docs/assets/codehaven-architecture.svg)
 
-CodeHaven is one agent, five tools, and a set of purpose-built helpers. The [technical report](docs/TECHNICAL_REPORT.md) covers each part in depth.
+CodeHaven is one agent, five tools, and a set of purpose-built helpers. The [technical report](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/TECHNICAL_REPORT.md) covers each part in depth.
 
 ### The workflow
 
@@ -151,9 +151,9 @@ Passages reach the model four ways: keyword ranking (BM25), definition lookup fo
 
 ### The agent loop in detail
 
-![How CodeHaven works: your task and local RAG passages build the prompt; the local model picks one tool per step (retrieve, search, read, run_tests) and each result loops back until it finishes with a checked answer, all on your machine. CodeHaven is read-only and never changes files.](docs/assets/how-codehaven-works.svg)
+![How CodeHaven works: your task and local RAG passages build the prompt; the local model picks one tool per step (retrieve, search, read, run_tests) and each result loops back until it finishes with a checked answer, all on your machine. CodeHaven is read-only and never changes files.](https://raw.githubusercontent.com/Walid-Ahmed/codehaven/main/docs/assets/how-codehaven-works.svg)
 
-A high-resolution [PNG version](docs/assets/how-codehaven-works.png) is available for slides.
+A high-resolution [PNG version](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/assets/how-codehaven-works.png) is available for slides.
 
 ```text
 START -> model -> read, search, retrieve, or run_tests -> model
@@ -404,7 +404,7 @@ Answers stream to the terminal as the model writes them; add `--no-stream` to pr
 
 ## Use it from VS Code
 
-The [VS Code extension](editors/vscode) adds commands to ask about the open folder, explain the file or the selected lines, and trace the function under the cursor. It turns every `path:line` citation in a terminal into a link that opens the cited lines. It runs the `codehaven` command on this computer and holds no model of its own; see [its README](editors/vscode/README.md) to install it. Its logic is tested without VS Code, but it has not yet been tried inside a running VS Code.
+The [VS Code extension](https://github.com/Walid-Ahmed/codehaven/tree/main/editors/vscode) adds commands to ask about the open folder, explain the file or the selected lines, and trace the function under the cursor. It turns every `path:line` citation in a terminal into a link that opens the cited lines. It runs the `codehaven` command on this computer and holds no model of its own; see [its README](https://github.com/Walid-Ahmed/codehaven/blob/main/editors/vscode/README.md) to install it. Its logic is tested without VS Code, but it has not yet been tried inside a running VS Code.
 
 ## Choosing a model
 
@@ -414,7 +414,7 @@ The [VS Code extension](editors/vscode) adds commands to ask about the open fold
 codehaven --model qwen2.5:14b --workspace /path/to/project 'Explain this project'
 ```
 
-Measured on 34 questions about three real libraries (see [docs/EVALS.md](docs/EVALS.md)), with the same code and one run each:
+Measured on 34 questions about three real libraries (see [docs/EVALS.md](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/EVALS.md)), with the same code and one run each:
 
 | Model | Size on disk | Correct | Verified | Time for 34 questions | Per question |
 |---|---|---|---|---|---|
@@ -429,7 +429,7 @@ Names of cloud models (ending in `-cloud` or `:cloud`) are refused, and so are m
 
 ## Ollama and offline use
 
-The [startup script](scripts/start_ollama.py) sets `OLLAMA_NO_CLOUD=1` and binds the server to `127.0.0.1:11434`, following [Ollama's local-only instructions](https://docs.ollama.com/faq). Run it from this repository on macOS, Linux, or Windows (use `python` if that is your Python command). Leave that terminal open; Ctrl+C stops the server. Check its logs for `Ollama cloud disabled: true`.
+The [startup script](https://github.com/Walid-Ahmed/codehaven/blob/main/scripts/start_ollama.py) sets `OLLAMA_NO_CLOUD=1` and binds the server to `127.0.0.1:11434`, following [Ollama's local-only instructions](https://docs.ollama.com/faq). Run it from this repository on macOS, Linux, or Windows (use `python` if that is your Python command). Leave that terminal open; Ctrl+C stops the server. Check its logs for `Ollama cloud disabled: true`.
 
 If Ollama is already running, the script checks its local API, prints a friendly message, and exits successfully without launching a second server. It cannot change or verify that server's cloud setting. To enforce `OLLAMA_NO_CLOUD=1`, quit the existing desktop app or stop its service, then run the script again. An unrecognized listener on the port still produces an error. These environment settings apply only to a server launched by the script.
 
@@ -441,9 +441,9 @@ Also new in 0.14: CodeHaven can change code when you start it with `--allow-edit
 
 New in 0.14: faster on large projects and clearer when something goes wrong. The keyword index is saved between runs, so a large repository reopens in about a quarter of the time (FastAPI, 2,400 files: 8.5 s on 0.13, 2.0 s), and after you edit a file only that file is indexed again (8.5 s to 2.8 s). Listing, searching, and checking for changed files are two to three times faster. An answer whose cited lines use code that is not in the repository, such as a library or a file that was never checked in, says so under its own heading. When preloaded files leave too little room in the prompt, the reference excerpts are retrieved again to fit, instead of being gathered and then compacted away. Plain `codehaven` at a terminal starts an interactive session with arrow-key history. An unexpected problem is explained in a sentence in the terminal and on the page, never as a traceback or a bare "Failed to fetch".
 
-New in 0.13: looks for each value an answer reports (a quoted string or a number) in the code the model was shown. A value on the lines the answer cites needs nothing; a value shown on another line gets a citation of that line; a value on no shown line was not read from the code, and the answer is marked **Unverified**. On the seven real repositories this flags two wrong answers the citation checks passed, including an OpenAPI version of `3.0.2` (it is `3.1.0`), and one correct answer whose quoted code the model made up. No correct answer was lost. See [the eval results](docs/EVALS.md).
+New in 0.13: looks for each value an answer reports (a quoted string or a number) in the code the model was shown. A value on the lines the answer cites needs nothing; a value shown on another line gets a citation of that line; a value on no shown line was not read from the code, and the answer is marked **Unverified**. On the seven real repositories this flags two wrong answers the citation checks passed, including an OpenAPI version of `3.0.2` (it is `3.1.0`), and one correct answer whose quoted code the model made up. No correct answer was lost. See [the eval results](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/EVALS.md).
 
-New in 0.12: searches for quoted settings and dotted names a question mentions, so an answer that is one line somewhere in the project is found; checks citations against every line the model was shown, and cites the code names an uncited answer mentions; sees project files of up to 1 MB, where files over 64 KB, often a project's central modules, were invisible before; stops indexing and downloads from the page; and is measured on a fourth, much larger repository. On the real repositories nearly every correct answer now passes the answer checks (39 of 41, from 26 of 40). The checks confirm that an answer cites lines the model was shown, not that it read them right, so read **Unverified** as "a citation does not hold" and a checked answer as "quick to check at the cited lines". See [the eval results](docs/EVALS.md).
+New in 0.12: searches for quoted settings and dotted names a question mentions, so an answer that is one line somewhere in the project is found; checks citations against every line the model was shown, and cites the code names an uncited answer mentions; sees project files of up to 1 MB, where files over 64 KB, often a project's central modules, were invisible before; stops indexing and downloads from the page; and is measured on a fourth, much larger repository. On the real repositories nearly every correct answer now passes the answer checks (39 of 41, from 26 of 40). The checks confirm that an answer cites lines the model was shown, not that it read them right, so read **Unverified** as "a citation does not hold" and a checked answer as "quick to check at the cited lines". See [the eval results](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/EVALS.md).
 
 New in 0.11: shows the model the definitions a question names, with the constants they use, before it answers; traces a function's calls and callers; stops an answer in progress; indexes projects of up to 5,000 files and keeps the index while nothing changes; parses Go, Java, and Rust with Tree-sitter; starts Ollama for a run and says what is missing; saves chats and flashcards; adds a VS Code extension; and is tested on macOS, Windows, and Linux, with evals on three real repositories.
 
@@ -481,7 +481,7 @@ codehaven --workspace /path/to/repo \
   --exclude 'private/**' --exclude '*.pem' 'Explain this project'
 ```
 
-Hidden/built-in paths stay blocked. User exclusions add restrictions; they cannot undo Git ignores. Rules apply to tracked files too. [Exclusion details](docs/EXCLUSIONS.md) cover precedence, negation, root scope, and reference libraries.
+Hidden/built-in paths stay blocked. User exclusions add restrictions; they cannot undo Git ignores. Rules apply to tracked files too. [Exclusion details](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/EXCLUSIONS.md) cover precedence, negation, root scope, and reference libraries.
 
 ## Change code (opt-in)
 
@@ -518,7 +518,7 @@ codehaven --workspace /path/to/project --knowledge-base /path/to/references \
   'Use my references to explain LangGraph conditional edges'
 ```
 
-The model can call `retrieve` for more passages, with source and line citations. Indexing and retrieval run entirely on your device using BM25 keyword ranking. No vector database, embeddings, extra model, or internet access is needed. Startup reports the repository-file count and warns if index limits were reached. The index is built at the start of each run. Between questions in a session CodeHaven lists the files again and rebuilds the index only if a file was added, removed, or changed, so edits you make yourself are picked up and an unchanged project costs almost nothing. A project at the 5,000-file limit takes about 8 seconds to index and about 1 second to check. For a larger project, open the subfolder you are working in. See [how to add manuals and your own references](docs/KNOWLEDGE_BASE.md) for supported formats, limits, and examples.
+The model can call `retrieve` for more passages, with source and line citations. Indexing and retrieval run entirely on your device using BM25 keyword ranking. No vector database, embeddings, extra model, or internet access is needed. Startup reports the repository-file count and warns if index limits were reached. The index is built at the start of each run. Between questions in a session CodeHaven lists the files again and rebuilds the index only if a file was added, removed, or changed, so edits you make yourself are picked up and an unchanged project costs almost nothing. A project at the 5,000-file limit takes about 8 seconds to index and about 1 second to check. For a larger project, open the subfolder you are working in. See [how to add manuals and your own references](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/KNOWLEDGE_BASE.md) for supported formats, limits, and examples.
 
 ## Dependency-aware retrieval and complete functions
 
@@ -535,7 +535,7 @@ codehaven --workspace /path/to/repo --retrieval-budget 8000 \
   'Explain checkout_total and its imported helpers'
 ```
 
-`--retrieval-budget` accepts 2,000–16,000 bytes. It controls retrieved context only; it does not measure model tokens or cap accumulated conversation history. Imports are followed up to two hops over already indexed files. See [retrieval details](docs/KNOWLEDGE_BASE.md#retrieval-budgets-and-complete-symbols) for metadata and limitations.
+`--retrieval-budget` accepts 2,000–16,000 bytes. It controls retrieved context only; it does not measure model tokens or cap accumulated conversation history. Imports are followed up to two hops over already indexed files. See [retrieval details](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/KNOWLEDGE_BASE.md#retrieval-budgets-and-complete-symbols) for metadata and limitations.
 
 ## Local inference speed
 
@@ -599,7 +599,7 @@ codehaven --workspace /path/to/project --test-runner pytest \
 
 CodeHaven asks for approval before each run. Tests receive a filtered, read-only project copy, disabled networking, and a writable temporary area. They cannot change the original project through the mounted filesystem. Host environment variables and the Docker socket are not exposed. Time/resource/output limits and forced container cleanup apply.
 
-**No host fallback:** Docker and a prepared local image are required. CodeHaven never pulls images or installs packages during a test run. For project dependencies, prepare an image and select `--test-image my-project-tests:local`. See [isolated test setup and limits](docs/ISOLATED_TESTS.md).
+**No host fallback:** Docker and a prepared local image are required. CodeHaven never pulls images or installs packages during a test run. For project dependencies, prepare an image and select `--test-image my-project-tests:local`. See [isolated test setup and limits](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/ISOLATED_TESTS.md).
 
 ## Current limits
 
@@ -625,15 +625,15 @@ python3 -m offline_agent.evaluation
 python3 -m offline_agent.evaluation --only low-stock-bug --only last-product
 ```
 
-To check that a change is not fitted to those tasks, also run the [second set](evals/bookings_tasks.json) over a [different small repository](evals/bookings_repo). Results are recorded in [the plan](docs/PLAN.md):
+To check that a change is not fitted to those tasks, also run the [second set](https://github.com/Walid-Ahmed/codehaven/blob/main/evals/bookings_tasks.json) over a [different small repository](https://github.com/Walid-Ahmed/codehaven/tree/main/evals/bookings_repo). Results are recorded in [the plan](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/PLAN.md):
 
 ```sh
 python3 -m offline_agent.evaluation --tasks evals/bookings_tasks.json --repo evals/bookings_repo
 ```
 
-[evals/tasks.json](evals/tasks.json) holds 12 questions over the small [sample repository](evals/sample_repo), including a paged read of a 600-line file, entry-point discovery, and explaining a bug and its fix. Every task is a question checked by regexes on the answer; three tasks also ask follow-up questions in the same session ("What tax rate does *that function* add?"), each checked on its own answer, to test the follow-up memory. Each task runs on a fresh temporary copy with test runs declined, and **a task fails if any file in the copy changed**, so the evals also check that CodeHaven stays read-only. The run prints a table of pass/fail, exit code, steps, tokens, and time, and writes the full report, including each task's run log, raw model replies, and changed files, to `evals/results/latest.json`, which Git ignores. The summary separately counts tasks that also passed CodeHaven's own answer checks (exit code 0), and warns if model reloads made the timings unrepresentative. Use `--model` to score another installed model. Like normal use, evaluation talks only to loopback Ollama. Compare reports before and after a change. Results vary between runs, so look at trends rather than one pass or fail.
+[evals/tasks.json](https://github.com/Walid-Ahmed/codehaven/blob/main/evals/tasks.json) holds 12 questions over the small [sample repository](https://github.com/Walid-Ahmed/codehaven/tree/main/evals/sample_repo), including a paged read of a 600-line file, entry-point discovery, and explaining a bug and its fix. Every task is a question checked by regexes on the answer; three tasks also ask follow-up questions in the same session ("What tax rate does *that function* add?"), each checked on its own answer, to test the follow-up memory. Each task runs on a fresh temporary copy with test runs declined, and **a task fails if any file in the copy changed**, so the evals also check that CodeHaven stays read-only. The run prints a table of pass/fail, exit code, steps, tokens, and time, and writes the full report, including each task's run log, raw model replies, and changed files, to `evals/results/latest.json`, which Git ignores. The summary separately counts tasks that also passed CodeHaven's own answer checks (exit code 0), and warns if model reloads made the timings unrepresentative. Use `--model` to score another installed model. Like normal use, evaluation talks only to loopback Ollama. Compare reports before and after a change. Results vary between runs, so look at trends rather than one pass or fail.
 
-See [the implementation plan and roadmap](docs/PLAN.md) for architecture, acceptance criteria, and next steps. API integration follows [Ollama chat](https://docs.ollama.com/api/chat) and [structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
+See [the implementation plan and roadmap](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/PLAN.md) for architecture, acceptance criteria, and next steps. API integration follows [Ollama chat](https://docs.ollama.com/api/chat) and [structured outputs](https://docs.ollama.com/capabilities/structured-outputs).
 
 **Real repositories.** Six more question sets run on real open-source libraries, each pinned to one release: requests, click, and express, and a held-out group of flask, cobra, and axios whose questions were written before any change was tried on them. They are not kept in this repository, so download them once, while online:
 
@@ -642,6 +642,6 @@ python3 scripts/fetch_eval_repos.py
 python3 -m offline_agent.evaluation --suite requests
 ```
 
-The script is a developer tool and the only eval step that uses the internet; the installed package never runs it. Scores for every set, and what they do not measure, are recorded in [docs/EVALS.md](docs/EVALS.md).
+The script is a developer tool and the only eval step that uses the internet; the installed package never runs it. Scores for every set, and what they do not measure, are recorded in [docs/EVALS.md](https://github.com/Walid-Ahmed/codehaven/blob/main/docs/EVALS.md).
 
 Automated tests use fake model responses and a loopback HTTP fixture, so they do not establish answer quality. The local evals measure the real model on short questions with one right answer; they do not establish quality on whole-project explanations or on large monorepos.

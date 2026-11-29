@@ -25,6 +25,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import ocr
 from .workspace import MAX_BYTES
 
 DOCUMENT_BYTES = 200_000_000  # The largest notebook or PDF accepted; scans are large, and the text read from them is small.
@@ -163,7 +164,8 @@ def pdf_pages(data):
 def scanned_pages(data, room, total):
     """The text of a scanned PDF's first pages, until room bytes are used or SCAN_PAGES are read. Returns (pages, total).
 
-    Each page is drawn as a grey picture by pdftoppm and read by Tesseract as ordinary text. Several pages are read
+    Each page is drawn as a grey picture by pdftoppm and read by Tesseract word by word, and the words are put back
+    where they stood, as for a screenshot of code, so indentation survives. Several pages are read
     at once, one Tesseract per processor core, in order, so the text stays in page order.
     """
     drawer, reader = shutil.which("pdftoppm"), shutil.which("tesseract")
@@ -184,9 +186,12 @@ def scanned_pages(data, room, total):
                                        capture_output=True, timeout=SCAN_SECONDS, stdin=subprocess.DEVNULL, cwd=folder)
                 if drawn.returncode != 0 or not picture.with_suffix(".png").exists():
                     return None
-                done = subprocess.run([reader, str(picture.with_suffix(".png")), "stdout", "-l", "eng"], env=env,
-                                      capture_output=True, timeout=SCAN_SECONDS, stdin=subprocess.DEVNULL, cwd=folder)
-                return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
+                # Words with their positions, as for a screenshot, so indentation and line numbers keep their places.
+                done = subprocess.run([reader, str(picture.with_suffix(".png")), "stdout", "--psm", "6", "-l", "eng", "tsv"],
+                                      env=env, capture_output=True, timeout=SCAN_SECONDS, stdin=subprocess.DEVNULL, cwd=folder)
+                if done.returncode != 0:
+                    return None
+                return ocr.layout(ocr.words(done.stdout.decode("utf-8", "replace")))[0]
             except (subprocess.TimeoutExpired, OSError):
                 return None
             finally:

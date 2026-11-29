@@ -52,8 +52,8 @@ class RetryTests(TempWorkspace):
         correction = model.calls[1][-1]["content"]
         self.assertIn("unknown action 'shell'", correction)
         self.assertIn("No tool ran", correction)
-        self.assertTrue(any("Step 1 (max 3): invalid model reply" in line for line in output))
-        self.assertTrue(any("Step 2 (max 3): final answer" in line for line in output))
+        self.assertTrue(any("reply could not be used" in line for line in output))
+        self.assertTrue(any("Writing the answer" in line for line in output))
 
     def test_missing_fields_and_bad_json_are_described(self):
         model = ScriptedModel([dict(action="finish"), action("finish", content="Done.")])
@@ -165,7 +165,7 @@ class StreamingTests(TempWorkspace):
         output, streamed = [], []
         self.assertEqual(run(StreamingModel(), self.ws, "Explain", output=output.append, stream=streamed.append), 0)
         self.assertEqual("".join(streamed), "Streamed answer.\n")
-        self.assertEqual(sum("final answer" in line for line in output), 1)
+        self.assertEqual(sum("Writing the answer" in line for line in output), 1)
         self.assertNotIn("Streamed answer.", output)
 
 

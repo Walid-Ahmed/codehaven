@@ -58,6 +58,34 @@ FILE_CONTEXT, FILE_LINES = 6, 400  # Lines shown around a citation, and the most
 DIRECTORY_ENTRIES = 400
 REQUEST_BYTES = 64_000
 UPLOAD_NAME_CHARACTERS = 120
+UPLOAD_PREFIX = "codehaven-upload-"  # The temporary folder holding an uploaded file's copy: codehaven-upload-<pid>-<random>.
+LEFT_BEHIND = re.compile(rf"^{UPLOAD_PREFIX}(\d+)-")
+
+
+def running(pid):
+    """Whether a process with this id is running."""
+    try:
+        os.kill(pid, 0)  # Signal 0 checks that the process exists without touching it.
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError):
+        return True  # It exists but belongs to someone else, or the check is not possible here: leave its folder.
+    return True
+
+
+def remove_left_behind(folder=None):
+    """Delete the upload folders an earlier CodeHaven left behind when it was killed or crashed. Returns how many.
+
+    Only folders named with the id of a process that is no longer running are deleted, so another CodeHaven that
+    is still open keeps its upload."""
+    removed = 0
+    for path in Path(folder or tempfile.gettempdir()).glob(UPLOAD_PREFIX + "*"):
+        match = LEFT_BEHIND.match(path.name)
+        if match and path.is_dir() and not path.is_symlink() and int(match.group(1)) != os.getpid() \
+                and not running(int(match.group(1))):
+            shutil.rmtree(path, ignore_errors=True)
+            removed += not path.exists()
+    return removed
 CLONE_FOLDER = Path.home() / "CodeHaven" / "repos"
 CLONE_SECONDS, CLONE_BYTES = 180, 500_000_000  # A download is stopped after 3 minutes or 500 MB on disk.
 # The characters accepted in a GitHub owner name and repository name; anything else is refused before git runs.
@@ -288,7 +316,8 @@ class App:
 
     def open_copy(self, name, data):
         """Write the uploaded bytes into a new private temporary folder and make that folder the workspace."""
-        folder = Path(tempfile.mkdtemp(prefix="codehaven-upload-"))  # Readable by this user only.
+        # Readable by this user only. The name carries this process's id, so a later run can tell it was left behind.
+        folder = Path(tempfile.mkdtemp(prefix=f"{UPLOAD_PREFIX}{os.getpid()}-"))
         try:
             (folder / name).write_bytes(data)
             workspace = Workspace(folder, excludes=self.excludes)
@@ -935,6 +964,8 @@ def serve(model, *, port=0, open_browser=True, repository=None, max_steps=12, re
           allow_clone=False, clone_folder=None, remember=False, memory_folder=None, embed_model=None, index_folder=None,
           chats_folder=None, allow_edits=False):
     """Run the GUI until Ctrl+C. Returns an exit code like the CLI's."""
+    if (removed := remove_left_behind()):
+        print(f"Deleted {removed} uploaded file{'s' if removed != 1 else ''} an earlier run of CodeHaven left behind.", flush=True)
     app = App(model, max_steps=max_steps, retrieval_budget=retrieval_budget, excludes=excludes,
               allow_clone=allow_clone, clone_folder=clone_folder, remember=remember, memory_folder=memory_folder,
               embed_model=embed_model, index_folder=index_folder, chats_folder=chats_folder, retry_unverified=True,
@@ -960,6 +991,8 @@ def serve(model, *, port=0, open_browser=True, repository=None, max_steps=12, re
         """Treat a kill signal like Ctrl+C, so the cleanup below still runs."""
         raise KeyboardInterrupt  # A plain kill also deletes the uploaded file's temporary copy.
     signal.signal(signal.SIGTERM, stop)
+    if hasattr(signal, "SIGHUP"):  # Closing the terminal window, on macOS and Linux.
+        signal.signal(signal.SIGHUP, stop)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

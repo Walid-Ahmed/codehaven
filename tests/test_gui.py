@@ -3,8 +3,10 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import re
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -13,6 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
+from offline_agent import gui
 from offline_agent.cli import main
 from offline_agent.gui import CLONE_OFF, PAGE, PAGE_PARTS, App, directories, github_repository, make_server, page_text, upload_name
 
@@ -51,6 +54,7 @@ class GuiServerTests(unittest.TestCase):
         (self.repo / "private" / "keys.py").write_text("KEY = 'x'\n")
         self.model = ScriptedModel([])
         self.app = App(self.model)
+        self.addCleanup(self.app.close)  # Deletes the uploaded file's temporary copy, as the server does on exit.
         self.server, self.token, self.url = make_server(self.app)
         self.port = self.server.server_address[1]
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -572,3 +576,25 @@ class SlashOnThePageTests(unittest.TestCase):
         self.assertEqual(last["type"], "done")
         self.assertIn("/trace <name>", last["answer"])
         self.assertIn("Unknown command", self.json("POST", "/api/ask", {"question": "/oops"})[1]["error"])
+
+
+class LeftBehindTests(unittest.TestCase):
+    def test_only_folders_of_processes_that_ended_are_deleted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ended = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
+            gone = Path(folder, f"{gui.UPLOAD_PREFIX}{ended.stdout.strip()}-abc")
+            mine = Path(folder, f"{gui.UPLOAD_PREFIX}{os.getpid()}-def")
+            unmarked = Path(folder, f"{gui.UPLOAD_PREFIX}xyz")  # Made by an older CodeHaven: left alone.
+            for path in (gone, mine, unmarked):
+                path.mkdir()
+                (path / "notes.py").write_text("x = 1\n")
+            self.assertEqual(gui.remove_left_behind(folder), 1)
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), sorted([mine.name, unmarked.name]))
+
+    def test_an_upload_folder_is_named_with_this_process_and_deleted_on_close(self):
+        app = App(object())
+        app.open_file("notes.py", b"x = 1\n")
+        folder = app.upload_folder
+        self.assertTrue(folder.name.startswith(f"{gui.UPLOAD_PREFIX}{os.getpid()}-"))
+        app.close()
+        self.assertFalse(folder.exists())

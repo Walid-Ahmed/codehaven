@@ -755,8 +755,6 @@ def directories(path=""):
 
 def make_handler(app, token, port_holder):
     """The request handler class for one app and token. port_holder is filled in once the server knows its port."""
-    nonce_holder = {}
-
     class Handler(BaseHTTPRequestHandler):
         """Serves the page and its JSON API. Every request must pass authorized() before anything else happens."""
 
@@ -777,26 +775,26 @@ def make_handler(app, token, port_holder):
             port = port_holder["port"]
             return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
-        def send(self, status, body, content_type="application/json"):
+        def send(self, status, body, content_type="application/json", *, nonce=None):
             """Send a complete response: bytes as they are (the page), anything else as JSON."""
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(status)
             self.send_header("Content-Type", content_type + "; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
-            self.security_headers()
+            self.security_headers(nonce)
             self.end_headers()
             self.wfile.write(data)
 
-        def security_headers(self):
+        def security_headers(self, nonce=None):
             """Headers on every response: no caching, sniffing, or framing, and only the script with this page's nonce runs."""
-            nonce = nonce_holder.get("nonce", "")
+            scripts = f"'nonce-{nonce}'" if nonce else "'none'"
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Frame-Options", "DENY")
             # Nothing may load from anywhere but this server: the page stays offline even if a link sneaks in.
             self.send_header("Content-Security-Policy",
-                             f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
+                             f"default-src 'none'; script-src {scripts}; style-src 'unsafe-inline'; "
                              "connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
         def refuse(self, status, message):
@@ -837,9 +835,9 @@ def make_handler(app, token, port_holder):
             try:
                 if url.path == "/":
                     # A new nonce for every page load: it goes into the page's script tag and into the policy header.
-                    nonce_holder["nonce"] = secrets.token_urlsafe(16)
-                    page = page_text().replace("__NONCE__", nonce_holder["nonce"])
-                    self.send(200, page.encode(), "text/html")
+                    nonce = secrets.token_urlsafe(16)
+                    page = page_text().replace("__NONCE__", nonce)
+                    self.send(200, page.encode(), "text/html", nonce=nonce)
                 elif url.path == "/api/status":
                     self.send(200, app.summary())
                 elif url.path == "/api/models":

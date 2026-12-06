@@ -1,8 +1,9 @@
 """The browser page in a real browser: open a repository, ask, stream the answer, and open a cited line.
 
-Runs with Playwright and the Google Chrome already installed on this computer (nothing is downloaded), and is
-skipped when either is missing. The model is scripted, so no Ollama is needed.
+Locally, uses Playwright and an installed Google Chrome, and skips when either is missing. CI requires
+Playwright's bundled Chromium via CODEHAVEN_TEST_BUNDLED_CHROMIUM. The model is scripted.
 """
+import os
 import tempfile
 import threading
 import unittest
@@ -15,6 +16,10 @@ except ImportError:  # A dev-only dependency: python -m pip install playwright
     sync_playwright = None
 
 from offline_agent.gui import App, make_server
+
+BUNDLED_CHROMIUM = os.environ.get("CODEHAVEN_TEST_BUNDLED_CHROMIUM") == "1"
+if BUNDLED_CHROMIUM and sync_playwright is None:
+    raise RuntimeError("Playwright is required for the bundled Chromium test run")
 
 
 class Model:
@@ -44,10 +49,13 @@ class BrowserTests(unittest.TestCase):
         self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close(), thread.join()))
         self.playwright = sync_playwright().start()
         self.addCleanup(self.playwright.stop)
-        try:
-            self.browser = self.playwright.chromium.launch(channel="chrome", headless=True)
-        except PlaywrightError as exc:
-            self.skipTest(f"Google Chrome is not available to Playwright: {str(exc).splitlines()[0]}")
+        if BUNDLED_CHROMIUM:
+            self.browser = self.playwright.chromium.launch(headless=True)
+        else:
+            try:
+                self.browser = self.playwright.chromium.launch(channel="chrome", headless=True)
+            except PlaywrightError as exc:
+                self.skipTest(f"Google Chrome is not available to Playwright: {str(exc).splitlines()[0]}")
         self.addCleanup(self.browser.close)
         self.page = self.browser.new_page()
         self.errors = []

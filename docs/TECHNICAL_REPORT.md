@@ -285,11 +285,11 @@ What they show:
 
 ## Known limitations and next steps
 
-- **Measure meaning search.** Repeat the table above with an embedding model installed, to learn how much of the plain-English gap it closes.
+- **Measure meaning search across more repositories.** An English and Arabic pilot on requests found a first-retrieval gap with both keyword and hybrid search. The question sets in the table above still need a run with embeddings enabled. See [eval results](EVALS.md#plain-english-and-arabic-questions).
 - **Long data lists.** Index each passage with its file's path, so a question that names `inventory/catalog.py` and `SKU-0042` reaches the right rows.
 - **"Who calls X?"** Retrieval favours a function's definition over its callers. The search that runs before the model's first step already finds callers for named functions; retrieval could add the passages that call a named function.
 - **Reviews see one function at a time.** A review cannot judge how functions work together, and it can miss a bug or flag correct code.
 - **Line-pattern imports.** Go, Java, and Rust files are outlined with Tree-sitter, but their imports are read with line patterns, so unusual import layouts and macros can be missed. A file whose syntax tree has errors is outlined with line patterns too.
-- **Arabic is unmeasured.** Add Arabic questions to the evals to learn how well the 7B model answers them.
+- **Arabic coverage is small.** The paired pilot has four Arabic questions. It measures whether answers contain expected details and Arabic text. Broader coverage would require longer questions and more repositories.
 - **Small models.** Results shift when prompts change, and other models may answer differently from `qwen2.5-coder:7b`.
 - **Not an OS sandbox.** File access relies on path checks, which are not hardened against files being moved while CodeHaven runs.

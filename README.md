@@ -507,7 +507,7 @@ CodeHaven answers a change request by explaining the change, unless you start it
 | "Write a README" / "Write architecture notes" | Written from the project tour and the libraries list |
 | "Apply the review findings in store.py" | The file is reviewed function by function, and the model fixes what the review found |
 
-An edit must copy the text it replaces exactly, and that text must occur once, in a file CodeHaven may read: hidden, excluded, linked, and outside files are never changed. A file that changed while you were reading the diff is not overwritten. Every applied change is recorded outside the repository, in `~/CodeHaven/undo`, so `/undo` in a session, or `codehaven --undo`, puts the files back, unless you changed them again since. Everything stays offline.
+An edit must copy the text it replaces exactly, and that text must occur once, in a file CodeHaven may read: hidden, excluded, linked, and outside files are never changed. A file that changed while you were reading the diff is not overwritten. CodeHaven saves the original file contents outside the repository in `~/CodeHaven/undo` before applying a change. Use `/undo` in a session or `codehaven --undo` to restore an applied change or recover an interrupted one. Undo checks for later edits before restoring files. Everything stays offline.
 
 ## Code that is not in the repository
 

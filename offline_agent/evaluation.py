@@ -25,6 +25,7 @@ from .agent import Session
 from .answers import MENTION_HEADING, VALUE_HEADING
 from .knowledge import KnowledgeBase
 from .model import MODEL, PROMPT_BUDGET, Ollama
+from .semantic import Semantic, choose_model
 from .workspace import Workspace
 
 EVALS = Path(__file__).resolve().parents[1] / "evals"
@@ -127,7 +128,7 @@ def changed_files(before, after):
     return sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
 
 
-def evaluate_task(task, model, repo, retry=False):
+def evaluate_task(task, model, repo, retry=False, *, semantic=None):
     """Run one task, and its follow-up questions in the same session, on a fresh copy of the repository.
 
     retry turns on the one correction of an answer that fails its checks, as the terminal and the page do; it is
@@ -140,9 +141,15 @@ def evaluate_task(task, model, repo, retry=False):
         shutil.copytree(repo, root)
         workspace = Workspace(root)
         metered, log = Metered(model), []
+        knowledge = KnowledgeBase(None, workspace=workspace, context_budget=RETRIEVAL_BUDGET, semantic=semantic)
+        if semantic is not None:
+            if not semantic.wait(120):
+                raise ValueError("The evaluation embedding index did not finish in 120 seconds")
+            if semantic.failed:
+                raise ValueError(f"The evaluation embedding index failed: {semantic.failed}")
         started = time.monotonic()
         # confirm_tests always answers no, so a task can never start a Docker test run.
-        session = Session(metered, workspace, knowledge=KnowledgeBase(None, workspace=workspace, context_budget=RETRIEVAL_BUDGET),
+        session = Session(metered, workspace, knowledge=knowledge,
                           max_steps=task.get("max_steps", 12), confirm_tests=lambda: False, output=log.append,
                           retry_unverified=retry)
         turns = [task] + task.get("followups", [])
@@ -162,6 +169,8 @@ def evaluate_task(task, model, repo, retry=False):
             except ValueError as exc:
                 exit_code, steps = 1, max(steps, metered.calls)
                 failures.append(f"{label}error: {exc}")
+            if semantic is not None and semantic.failed:
+                raise ValueError(f"The evaluation embedding query failed: {semantic.failed}")
             failures += [label + failure for failure in score(turn, answer)]
             own += [label + failure for failure in score(turn, model_text(answer))]
             answers.append(answer if len(turns) == 1 else f"Q{number}: {turn['task']}\nA{number}: {answer}")
@@ -209,12 +218,12 @@ def table(results):
     return "\n".join(lines)
 
 
-def evaluate(tasks, model, repo, output=print, retry=False):
+def evaluate(tasks, model, repo, output=print, retry=False, *, semantic=None):
     """Run every task in turn, reporting progress through output, and return the list of results."""
     results = []
     for number, task in enumerate(tasks, 1):
         output(f"[{number}/{len(tasks)}] {task['id']}: {task['task']}")
-        results.append(evaluate_task(task, model, repo, retry))
+        results.append(evaluate_task(task, model, repo, retry, semantic=semantic))
         result = results[-1]
         output(f"    {'PASS' if result['passed'] else 'FAIL'} in {result['steps']} steps, {result['seconds']:.1f}s"
                + (f" ({'; '.join(result['failures'])})" if result["failures"] else ""))
@@ -234,6 +243,7 @@ def main(argv=None):
     parser.add_argument("--model", default=MODEL, help="Installed local Ollama model to score (default: the tested one)")
     parser.add_argument("--max-output-tokens", type=int, default=1024)
     parser.add_argument("--prompt-budget", type=int, default=12000)
+    parser.add_argument("--embed-model", help="Use this installed Ollama embedding model alongside keyword search")
     parser.add_argument("--retry", action="store_true",
                         help="Ask the model once to correct an answer that fails its checks, as normal use does")
     args = parser.parse_args(argv)
@@ -250,11 +260,14 @@ def main(argv=None):
             raise ValueError(f"Sample repository not found: {args.repo}")
         model = Ollama(model=args.model, endpoint=args.endpoint, max_output_tokens=args.max_output_tokens, prompt_budget=args.prompt_budget)
         model.check_model()
+        embed_model = choose_model(model, args.embed_model) if args.embed_model else None
+        semantic = Semantic(model, embed_model) if embed_model else None
         others = model.other_loaded_models()
         if others:
             print("Warning: Ollama also has " + ", ".join(others) + " loaded, so timings may not be representative.")
         started = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        results = evaluate(tasks, model, args.repo, output=lambda line: print(line, flush=True), retry=args.retry)
+        results = evaluate(tasks, model, args.repo, output=lambda line: print(line, flush=True), retry=args.retry,
+                           semantic=semantic)
     except (ValueError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -268,7 +281,8 @@ def main(argv=None):
           f"mean steps {summary['mean_steps']}; "
           f"tokens {summary['prompt_tokens']:,} prompt / {summary['generated_tokens']:,} generated; {summary['seconds']}s")
     report = {"model": args.model, "started": started, "tasks_file": args.tasks,
-              "settings": {"max_output_tokens": args.max_output_tokens, "prompt_budget": args.prompt_budget},
+              "settings": {"max_output_tokens": args.max_output_tokens, "prompt_budget": args.prompt_budget,
+                           "embed_model": embed_model, "retry": args.retry},
               "summary": summary, "results": results}
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

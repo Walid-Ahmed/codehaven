@@ -8,6 +8,7 @@ This file is the record of how the local model scores on CodeHaven's fixed quest
 |---|---|---|---|
 | `evals/tasks.json` | [evals/sample_repo](../evals/sample_repo), 12 files | 12 | The set prompts were first tuned against |
 | `evals/bookings_tasks.json` | [evals/bookings_repo](../evals/bookings_repo), 6 files | 20 | A second small repository, to catch tuning that fits only the first |
+| `evals/retrieval_tasks.json` | requests v2.32.3 | 8 | Four questions asked in English and Arabic, with no Python identifiers in the questions |
 | `--suite requests` | [requests](https://github.com/psf/requests) v2.32.3, 102 files | 12 | A real Python library |
 | `--suite click` | [click](https://github.com/pallets/click) 8.1.8, 132 files | 11 | A real Python library with a large public surface |
 | `--suite express` | [express](https://github.com/expressjs/express) 4.21.2, 223 files | 11 | A real JavaScript library, written in the CommonJS style |
@@ -64,6 +65,29 @@ What the v0.12 rows show:
 - **Verified answers went from 21 to 31.** Of the 10 correct answers that v0.11.0 marked unverified, 6 had a citation range that no single retained evidence row held, 4 named a part that was "not found" (Express defines its helpers as `exports.compileETag = ...`, which the lookup refused, and two of the four were Express), and 2 had no supported citation at all; two answers had two of these problems. v0.12 checks a citation against every line shown, merges evidence into line ranges instead of dropping it when space runs low, finds members defined by assignment, and reads lines back from the file for a citation that names the right thing in the wrong place. That last step never worked before: retained evidence keeps only a 64-character snippet, and the rescue looked for the full text, which was never there.
 - **`express.static` is now answered**, from the line `exports.static = require('serve-static')` that the dotted-name search finds. The ANSI code for red and the follow-up about the subdomain offset still fail.
 - **Seeing files up to 1 MB changed nothing here.** Only one of these three repositories has a source file over the old 64 KB limit. It mattered on FastAPI, below.
+
+### Plain-English and Arabic questions
+
+The paired suite asks the same four questions in English and Arabic against the pinned requests v2.32.3 snapshot. Regex checks look for the expected facts and require Arabic text for the Arabic questions. Both runs use the normal answer retry and the same chat model. These checks can pass contradictory prose. For example, the keyword run's English redirect answer included the expected limit of 30 and also claimed redirects continued indefinitely.
+
+```sh
+python3 -m offline_agent.evaluation --tasks evals/retrieval_tasks.json \
+  --repo evals/real/repos/requests --retry --output evals/results/retrieval-keywords.json
+python3 -m offline_agent.evaluation --tasks evals/retrieval_tasks.json \
+  --repo evals/real/repos/requests --retry --embed-model embeddinggemma \
+  --output evals/results/retrieval-embeddings.json
+```
+
+The embedding run waits for indexing to finish and stops if the embedding model fails, so a keyword fallback cannot be reported as an embedding result.
+
+On December 6, 2026, the first retrieval at the default 4,000-byte budget returned the expected source line for **0 of 8** questions with keywords and **0 of 8** with keywords plus `embeddinggemma:latest`. A hit required a passage covering the relevant line in `src/requests/`: `models.py:79`, `adapters.py:72`, `sessions.py:351`, or `utils.py:61`. This measures initial source retrieval. The full answer run can also search and read files after that retrieval.
+
+| Search | English answer checks | Arabic answer checks | Total |
+|---|---:|---:|---:|
+| Keywords | 3/4 | 2/4 | 5/8 |
+| Keywords plus EmbeddingGemma | 3/4 | 1/4 | 4/8 |
+
+The embedding run missed the connection pool size on the Arabic question that passed with keywords. It also reached the response token limit twice on the Arabic redirect question. These are results from one run per configuration on a single repository.
 
 ### Held-out repositories
 

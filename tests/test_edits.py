@@ -43,6 +43,62 @@ class EditTests(unittest.TestCase):
     def editor(self, answer=True):
         return Editor(confirm=lambda diff, summary: self.asked.append(diff) or answer, journal=self.journal)
 
+    def test_failed_apply_rolls_back_and_preserves_previous_undo(self):
+        original = STORE.replace("\n", "\r\n").encode()
+        (self.root / "store.py").write_bytes(original)
+        edits.apply(self.ws, [("prior.py", None, "x = 1\n")], "Prior change", self.journal)
+        plan = [("store.py", STORE, STORE.replace("<", "<=")), ("later.py", None, "x = 2\n")]
+        write = edits.write
+
+        def fail_second(workspace, path, text):
+            if path == "later.py":
+                raise OSError("simulated write failure")
+            write(workspace, path, text)
+
+        with patch.object(edits, "write", side_effect=fail_second):
+            with self.assertRaisesRegex(OSError, "simulated write failure"):
+                edits.apply(self.ws, plan, "Failed change", self.journal)
+        self.assertEqual((self.root / "store.py").read_bytes(), original)
+        self.assertFalse((self.root / "later.py").exists())
+        self.assertEqual(edits.undo(self.ws, self.journal), "Prior change")
+
+    def test_undo_recovers_interrupted_apply(self):
+        plan = [("empty.py", None, ""), ("store.py", STORE, STORE.replace("<", "<="))]
+        write = edits.write
+
+        def interrupt_second(workspace, path, text):
+            if path == "store.py":
+                raise KeyboardInterrupt
+            write(workspace, path, text)
+
+        with patch.object(edits, "write", side_effect=interrupt_second):
+            with self.assertRaises(KeyboardInterrupt):
+                edits.apply(self.ws, plan, "Interrupted change", self.journal)
+        self.assertTrue((self.root / "empty.py").exists())
+        with self.assertRaisesRegex(edits.EditError, "run undo"):
+            edits.apply(self.ws, plan, "Another change", self.journal)
+        self.assertEqual(edits.undo(self.ws, self.journal), "Interrupted change")
+        self.assertFalse((self.root / "empty.py").exists())
+        self.assertEqual(self.ws.read("store.py"), STORE)
+
+    def test_failed_undo_can_be_retried(self):
+        plan = [("new.py", None, ""), ("store.py", STORE, STORE.replace("<", "<="))]
+        edits.apply(self.ws, plan, "Two files", self.journal)
+        with patch.object(edits, "write", side_effect=OSError("simulated undo failure")):
+            with self.assertRaisesRegex(OSError, "simulated undo failure"):
+                edits.undo(self.ws, self.journal)
+        self.assertFalse((self.root / "new.py").exists())
+        self.assertEqual(edits.undo(self.ws, self.journal), "Two files")
+        self.assertEqual(self.ws.read("store.py"), STORE)
+
+    def test_undo_reads_existing_journal_entries(self):
+        updated = STORE.replace("<", "<=")
+        (self.root / "store.py").write_text(updated)
+        edits.save_journal(self.journal, [{"summary": "Existing change",
+                                           "files": [{"path": "store.py", "before": STORE, "after": edits.digest(updated)}]}])
+        self.assertEqual(edits.undo(self.ws, self.journal), "Existing change")
+        self.assertEqual(self.ws.read("store.py"), STORE)
+
     def ask(self, model, task, answer=True, **options):
         return run_state(model, self.ws, task, knowledge=KnowledgeBase(workspace=self.ws), editor=self.editor(answer),
                          output=lambda _: None, **options)

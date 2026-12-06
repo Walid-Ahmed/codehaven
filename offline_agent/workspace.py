@@ -334,14 +334,15 @@ class Workspace:
             # One byte past the limit is enough to know the file is too large, without reading all of it.
             return handle.read(limit + 1), info.st_mode
 
-    def read(self, name):
+    def read(self, name, *, preserve_line_endings=False):
         """Return a file's text. Raises ValueError for anything but a UTF-8 text file of at most READ_BYTES."""
         raw, _ = self.read_bytes(name)
         if len(raw) > READ_BYTES or b"\0" in raw:
             raise ValueError(f"Only UTF-8 text files up to {READ_BYTES // 1_000_000} MB can be read")
-        # Windows line endings become plain ones, so a stray carriage return never reaches the model or a citation.
+        # Normalize Windows line endings for prompts and citations. Edit recovery can request the original text.
         # Nothing is written back: the file on disk keeps its own line endings.
-        return raw.decode("utf-8").replace("\r\n", "\n")
+        text = raw.decode("utf-8")
+        return text if preserve_line_endings else text.replace("\r\n", "\n")
 
     def page(self, name, spec="", limit=MAX_BYTES):
         """Return (text, start, end, total) for a line range, cut at a line boundary to fit limit bytes."""

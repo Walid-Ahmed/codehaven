@@ -102,12 +102,16 @@ def journal_path(workspace, folder=None):
 
 
 def load_journal(path):
-    """The recorded changes, oldest first; [] when there are none or the file is unreadable."""
+    """The recorded changes, oldest first. An unreadable journal must be preserved."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return []
+    except (OSError, ValueError) as exc:
+        raise EditError(f"cannot read the undo journal: {exc}") from exc
+    if not isinstance(data, list):
+        raise EditError("the undo journal must contain a list of changes")
+    return data
 
 
 def save_journal(path, entries):
@@ -117,7 +121,9 @@ def save_journal(path, entries):
     handle, partial = tempfile.mkstemp(prefix=".undo-", dir=path.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as file:
-            json.dump(entries[-50:], file)  # The 50 latest changes can be undone.
+            json.dump(entries, file)
+            file.flush()
+            os.fsync(file.fileno())
         os.replace(partial, path)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -145,39 +151,96 @@ def write(workspace, path, text):
         raise
 
 
+@contextlib.contextmanager
+def journal_lock(journal):
+    """Serialize edits and undo across processes. Closing the file releases the lock."""
+    journal = Path(journal)
+    journal.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with journal.with_suffix(".lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise EditError("cannot lock the undo journal; another edit may be in progress") from exc
+        yield
+
+
+def current_text(workspace, path, *, preserve_line_endings=False):
+    """Read an existing file, keeping missing files distinct from empty ones."""
+    return workspace.read(path, preserve_line_endings=preserve_line_endings) if workspace.path(path).exists() else None
+
+
+def restore_plan(workspace, entry):
+    """Check every file before restoring any. A pending operation may already have restored some files."""
+    restore = []
+    for row in entry["files"]:
+        path, before = row["path"], row["before"]
+        current = current_text(workspace, path, preserve_line_endings=entry.get("verbatim", False))
+        if entry.get("pending") and current == before:
+            continue
+        if current is None or digest(current) != row["after"]:
+            raise EditError(f"{path} was changed again after CodeHaven's change, so it is left as it is. "
+                            "Undo that later change first, or restore the file with Git")
+        restore.append((path, before))
+    return restore
+
+
+def restore_files(workspace, restore):
+    """Restore original text and remove files created by the change."""
+    for path, before in restore:
+        if before is None:
+            workspace.path(path).unlink()
+        else:
+            write(workspace, path, before)
+
+
 def apply(workspace, plan, summary, journal):
-    """Write a plan's files and record how to undo it. Returns the paths changed."""
-    entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "summary": summary, "files": []}
-    for path, before, after in plan:
-        current = workspace.read(path) if workspace.path(path).exists() else None
-        if current != before:
-            raise EditError(f"{path} changed while the change was being reviewed; nothing was applied")
-    for path, before, after in plan:
-        write(workspace, path, after)
-        entry["files"].append({"path": path, "before": before, "after": digest(after)})
-    entries = load_journal(journal)
-    save_journal(journal, entries + [entry])
+    """Record a plan before changing files so an interrupted edit can be undone."""
+    with journal_lock(journal):
+        entries = load_journal(journal)
+        if entries and entries[-1].get("pending"):
+            raise EditError("an interrupted change needs recovery; run undo before applying a new change")
+        files = []
+        for path, before, after in plan:
+            original = current_text(workspace, path, preserve_line_endings=True)
+            review_text = original.replace("\r\n", "\n") if original is not None else None
+            if review_text != before:
+                raise EditError(f"{path} changed while the change was being reviewed; nothing was applied")
+            files.append({"path": path, "before": original, "after": digest(after)})
+        entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "summary": summary, "pending": True, "verbatim": True, "files": files}
+        save_journal(journal, entries + [entry])
+        try:
+            for path, _, after in plan:
+                write(workspace, path, after)
+            committed = {key: value for key, value in entry.items() if key != "pending"}
+            save_journal(journal, (entries + [committed])[-50:])
+        except (OSError, ValueError):
+            try:
+                restore_files(workspace, restore_plan(workspace, entry))
+                save_journal(journal, entries)
+            except (OSError, ValueError) as exc:
+                raise EditError(f"the change was interrupted and recovery could not finish; run undo to retry: {exc}") from exc
+            raise
     return [path for path, _, _ in plan]
 
 
 def undo(workspace, journal):
     """Put back the files of the last applied change. Returns its summary; raises EditError when it cannot."""
-    entries = load_journal(journal)
-    if not entries:
-        raise EditError("there is no change by CodeHaven to undo in this repository")
-    entry = entries[-1]
-    for row in entry["files"]:
-        target = workspace.path(row["path"])
-        current = workspace.read(row["path"]) if target.exists() else None
-        if digest(current) != row["after"]:
-            raise EditError(f"{row['path']} was changed again after CodeHaven's change, so it is left as it is. "
-                            "Undo that later change first, or restore the file with Git")
-    for row in entry["files"]:
-        if row["before"] is None:
-            workspace.path(row["path"]).unlink()  # The change created this file.
-        else:
-            write(workspace, row["path"], row["before"])
-    save_journal(journal, entries[:-1])
+    with journal_lock(journal):
+        entries = load_journal(journal)
+        if not entries:
+            raise EditError("there is no change by CodeHaven to undo in this repository")
+        entry = entries[-1]
+        restore = restore_plan(workspace, entry)
+        if not entry.get("pending"):
+            save_journal(journal, entries[:-1] + [dict(entry, pending=True)])
+        restore_files(workspace, restore)
+        save_journal(journal, entries[:-1])
     return entry["summary"]
 
 

@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 import unittest.mock
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
@@ -94,6 +95,28 @@ class GuiServerTests(unittest.TestCase):
         self.assertIn(f'<script nonce="{nonce}">'.encode(), page)
         self.assertNotRegex(page.decode(), r"https?://")  # No CDN, font, or other remote resource.
         self.assertTrue(self.url.startswith(f"http://127.0.0.1:{self.port}/?token="))
+
+    def test_concurrent_page_responses_keep_their_own_nonce(self):
+        rendered = threading.Barrier(2, timeout=5)
+
+        class Page(str):
+            def replace(self, old, new):
+                result = super().replace(old, new)
+                rendered.wait()
+                return result
+
+        with patch.object(gui, "page_text", return_value=Page(page_text())):
+            with ThreadPoolExecutor(max_workers=2) as clients:
+                replies = [clients.submit(self.request, "GET", "/") for _ in range(2)]
+                nonces = []
+                for reply in replies:
+                    response, page = reply.result()
+                    self.assertEqual(response.status, 200)
+                    policy = response.getheader("Content-Security-Policy")
+                    nonce = re.search(r"'nonce-([^']+)'", policy)[1]
+                    self.assertIn(f'<script nonce="{nonce}">'.encode(), page)
+                    nonces.append(nonce)
+                self.assertNotEqual(*nonces)
 
     def test_other_hosts_and_missing_tokens_are_refused(self):
         self.assertEqual(self.json("GET", "/api/status", token=False)[0], 403)

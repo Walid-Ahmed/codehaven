@@ -1,0 +1,42 @@
+[
+  {
+    "id": "redirect-limit-en",
+    "task": "When a server keeps sending the client to another address, how many times will the client follow by default?",
+    "checks": {"answer": ["\\b30\\b"]}
+  },
+  {
+    "id": "redirect-limit-ar",
+    "task": "إذا واصل الخادم توجيه العميل إلى عنوان آخر، فكم مرة يتبع العميل هذا التوجيه افتراضياً؟",
+    "checks": {"answer": ["\\b(?:30|٣٠)\\b", "[ء-ي]"]}
+  },
+  {
+    "id": "pool-size-en",
+    "task": "By default, how many connections can the client retain for reuse in each pool?",
+    "checks": {"answer": ["\\b10\\b"]}
+  },
+  {
+    "id": "pool-size-ar",
+    "task": "كم اتصالاً يحتفظ به العميل افتراضياً في كل مجموعة لإعادة استخدامه؟",
+    "checks": {"answer": ["\\b(?:10|١٠)\\b", "[ء-ي]"]}
+  },
+  {
+    "id": "permanent-redirect-en",
+    "task": "If a form submission receives a permanent move response with status 301, which HTTP method is used for the next request?",
+    "checks": {"answer": ["\\bGET\\b"]}
+  },
+  {
+    "id": "permanent-redirect-ar",
+    "task": "إذا أُرسل نموذج ورد الخادم برمز الحالة 301، فما طريقة الطلب التي يستخدمها العميل عند متابعة التحويل؟",
+    "checks": {"answer": ["\\bGET\\b", "[ء-ي]"]}
+  },
+  {
+    "id": "credential-files-en",
+    "task": "What are the two default filenames where the client looks for login details in the user's home directory?",
+    "checks": {"answer": ["\\.netrc", "_netrc"]}
+  },
+  {
+    "id": "credential-files-ar",
+    "task": "ما اسما الملفين اللذين يبحث فيهما العميل افتراضياً عن بيانات تسجيل الدخول في المجلد الرئيسي للمستخدم؟",
+    "checks": {"answer": ["\\.netrc", "_netrc", "[ء-ي]"]}
+  }
+]

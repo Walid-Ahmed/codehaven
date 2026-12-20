@@ -209,11 +209,14 @@ class Workspace:
         self.root_text = str(self.root)
         self.root_key = os.path.normcase(self.root_text)
         self.excludes = tuple(excludes)
-        self.scopes = tuple(sorted({PurePath(scope).as_posix().strip("/") for scope in scopes if str(scope).strip("/.")}))
+        names = sorted({PurePath(scope).as_posix().strip("/") for scope in scopes if str(scope).strip("/.")})
+        self.scopes = tuple(names)
         self.exclusions = Exclusions(self.root, self.excludes)
         for scope in self.scopes:
             if not self.path(scope).is_dir():
                 raise ValueError(f"{scope} is not a folder under {self.root}")
+        self.scopes = tuple(scope for scope in names
+                            if not any(parent.as_posix() in names for parent in PurePath(scope).parents))
 
     def path(self, name):
         """Return the real path for a workspace-relative name.
@@ -257,6 +260,8 @@ class Workspace:
             for other in self.scopes:
                 if not scope or other.startswith(scope.strip("/") + "/"):
                     found += self.files(other)[:MAX_FILES - len(found)]
+                if len(found) >= MAX_FILES:
+                    break
             return found
         start = self.path(scope) if scope else self.root
         if not start.is_dir():

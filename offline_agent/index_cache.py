@@ -34,6 +34,32 @@ def path(workspace, folder=None):
     return (Path(folder).expanduser() if folder else FOLDER) / f"{name}-{mark}.keywords"
 
 
+def valid_file(row):
+    """Check a saved file record before its term counts enter the index."""
+    return (isinstance(row, dict) and isinstance(row.get("sha"), str)
+            and type(row.get("size")) is int and type(row.get("mtime")) is int
+            and isinstance(row.get("chunks"), list)
+            and all(isinstance(chunk, list) and len(chunk) == 2 and type(chunk[0]) is int and chunk[0] >= 0
+                    and isinstance(chunk[1], dict) and all(type(count) is int and count > 0 for count in chunk[1].values())
+                    for chunk in row["chunks"]))
+
+
+def valid_analysis(row):
+    """Check a cached definition, span, and import record before reusing it."""
+    if not isinstance(row, list) or len(row) != 5:
+        return False
+    sha, definitions, spans, edges, missing = row
+    return (isinstance(sha, str)
+            and isinstance(definitions, dict) and all(type(line) is int for line in definitions.values())
+            and isinstance(spans, list) and all(isinstance(span, dict) and isinstance(span.get("name"), str)
+                                                and type(span.get("start")) is int and type(span.get("end")) is int for span in spans)
+            and isinstance(edges, dict) and all(isinstance(symbols, list) and all(isinstance(symbol, str) for symbol in symbols)
+                                                for symbols in edges.values())
+            and isinstance(missing, list) and all(isinstance(item, dict) and isinstance(item.get("module"), str)
+                                                  and isinstance(item.get("name"), str) and type(item.get("line")) is int
+                                                  and type(item.get("local")) is bool for item in missing))
+
+
 def load(cache):
     """The saved index at cache, shaped like KnowledgeBase's own records, or an empty one."""
     if cache is None:
@@ -43,10 +69,12 @@ def load(cache):
             saved = json.load(handle)
         if not isinstance(saved, dict) or saved.get("version") != VERSION or not isinstance(saved.get("files"), dict):
             return empty()
-        files = {key: row for key, row in saved["files"].items()
-                 if isinstance(row, dict) and {"size", "mtime", "sha", "chunks"} <= row.keys()}
-        return {"files": files, "names": saved.get("names"),
-                "python": saved.get("python") or {}, "js": saved.get("js") or {}}
+        files = {key: row for key, row in saved["files"].items() if valid_file(row)}
+        analysed = {}
+        for kind in ("python", "js"):
+            rows = saved.get(kind)
+            analysed[kind] = {key: row for key, row in rows.items() if valid_analysis(row)} if isinstance(rows, dict) else {}
+        return {"files": files, "names": saved.get("names"), **analysed}
     except (OSError, ValueError, TypeError, AttributeError):
         return empty()
 

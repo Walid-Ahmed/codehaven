@@ -96,7 +96,7 @@ def chunks(text):
 class KnowledgeBase:
     """A BM25 index over the bundled notes, an optional reference folder, and the repository, with its import graph."""
     def __init__(self, directory=None, *, workspace=None, context_budget=16_000, excludes=(), semantic=None, cancel=None,
-                 cache=None, previous=None):
+                 cache=None, previous=None, allow_missing_references=False):
         """Read and chunk every allowed file once. The limits below keep memory and start-up time bounded.
 
         cancel is an optional threading.Event: once it is set, indexing stops with Stopped between two files,
@@ -138,7 +138,7 @@ class KnowledgeBase:
             directory = Path(directory).expanduser()
             if directory.exists():
                 roots.append(("user", directory, EXTENSIONS))
-            else:
+            elif not allow_missing_references:
                 raise ValueError(f"Knowledge directory does not exist: {directory}")
         if self.workspace_root is not None:
             roots.append(("repo", self.workspace_root, CODE_EXTENSIONS))
@@ -194,9 +194,9 @@ class KnowledgeBase:
                 old = known["files"].get(key)
                 try:
                     status = os.stat(identity)
-                    # An unchanged file from this run's earlier build is not even read again: listing it already
-                    # checked it, and its size and modification time are what the refresh stamp trusts too.
-                    if old and "text" in old and (old["size"], old["mtime"]) == (status.st_size, status.st_mtime_ns):
+                    fingerprint = self.file_stamp(status)
+                    # Windows reports creation time as st_ctime, so verify the text there.
+                    if os.name != "nt" and old and old.get("fingerprint") == fingerprint:
                         text = old["text"]
                     else:
                         text = workspace.read(name)
@@ -220,7 +220,7 @@ class KnowledgeBase:
                 self.reused += old is not None
                 passages = self._passages(key, notebook_text(text) if name.endswith(".ipynb") else text, old)
                 self.records[key] = {"size": status.st_size, "mtime": status.st_mtime_ns, "sha": digest, "text": text,
-                                     "passages": passages}
+                                     "fingerprint": fingerprint, "passages": passages}
                 for entry in passages:
                     if len(self.entries) >= MAX_PASSAGES:
                         self.limited = True
@@ -275,7 +275,8 @@ class KnowledgeBase:
         if self.semantic is not None:
             self.semantic.start(self.entries)  # Embeds new or changed passages in the background.
         # Written only when something was worked on afresh, so an unchanged repository costs no disk write.
-        if self.cache is not None and (self.reused < self.documents or known.get("names") != names):
+        if self.cache is not None and (self.reused < self.documents
+                                       or any(known.get(key) != value for key, value in self.analysed.items())):
             index_cache.save(self.cache, self.records, self.analysed)
 
     @staticmethod
@@ -299,16 +300,23 @@ class KnowledgeBase:
         return made
 
     @staticmethod
+    def file_stamp(status):
+        """Identify a file and detect changes even when its size and mtime are restored."""
+        return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
+
+    @staticmethod
     def stamp_of(listings):
-        """A fingerprint of the listed files: their names, sizes, and modification times. Nothing is read."""
+        """Fingerprint the listed files, checking content where change time is unavailable."""
         digest = hashlib.sha256()
         for label, workspace, names in listings:
             for name in names:
                 try:
                     status = (workspace.root / name).stat()
-                    row = (label, name, status.st_size, status.st_mtime_ns)
-                except OSError:
-                    row = (label, name, None, None)
+                    row = (label, name, KnowledgeBase.file_stamp(status))
+                    if os.name == "nt":
+                        row += (hashlib.sha256(workspace.read_bytes(name)[0]).hexdigest(),)
+                except (OSError, ValueError):
+                    row = (label, name, None)
                 digest.update(repr(row).encode())
         return digest.hexdigest()
 
@@ -334,9 +342,11 @@ class KnowledgeBase:
         except (ValueError, OSError):
             pass  # Whatever is wrong is reported by the rebuild below.
         previous = {"files": self.records, **self.analysed}
-        self.__init__(self.directory, workspace=Workspace(self.workspace_root, excludes=self.excludes, scopes=self.scopes),
-                      context_budget=self.context_budget,
-                      excludes=self.excludes, semantic=self.semantic, cache=self.cache, previous=previous)
+        workspace = Workspace(self.workspace_root, excludes=self.excludes, scopes=self.scopes) if self.workspace_root else None
+        rebuilt = KnowledgeBase(self.directory, workspace=workspace, context_budget=self.context_budget,
+                                excludes=self.excludes, semantic=self.semantic, cache=self.cache, previous=previous,
+                                allow_missing_references=True)
+        self.__dict__.update(rebuilt.__dict__)
         return True
 
     def forget(self):

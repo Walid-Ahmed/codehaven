@@ -3,6 +3,7 @@ import os
 import stat
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from offline_agent.chats import CHATS, Chats, new_id
@@ -85,6 +86,21 @@ class ChatsTests(unittest.TestCase):
         self.assertEqual(restarted.delete_chat(listed[0]["id"]), {"chats": []})
         with self.assertRaisesRegex(ValueError, "no longer exists"):
             restarted.open_chat(listed[0]["id"])
+
+    def test_instances_preserve_each_others_saves_and_deletions(self):
+        workspace = Workspace(self.root)
+        first, second = Chats(workspace, self.folder), Chats(workspace, self.folder)
+        first_id, second_id = new_id(), new_id()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            saved_first = pool.submit(first.record, first_id, "First question", "First answer")
+            saved_second = pool.submit(second.record, second_id, "Second question", "Second answer")
+            saved_first.result()
+            saved_second.result()
+        self.assertEqual({chat["id"] for chat in first.listing()}, {first_id, second_id})
+        first.delete(second_id)
+        second.record(first_id, "Follow-up", "Follow-up answer")
+        self.assertEqual([chat["id"] for chat in first.listing()], [first_id])
+        self.assertEqual(len(first.get(first_id)["turns"]), 2)
 
     def test_new_chat_starts_a_separate_saved_chat_and_forget_deletes_them(self):
         app = self.app([finish("One (pricing.py:1)."), finish("Two (pricing.py:1).")])

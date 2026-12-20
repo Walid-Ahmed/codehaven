@@ -39,8 +39,7 @@ EXTENSIONS = {"python": ".py", "javascript": ".js", "typescript": ".ts", "r": ".
 PDF_HELP = ("Reading a PDF needs pypdf or pdftotext on this computer, and neither was found. Install one once while "
             "online: `python -m pip install pypdf`, or Poppler (`brew install poppler`; Ubuntu or Debian: "
             "`sudo apt install poppler-utils`). Everything else keeps working.")
-SCAN_HELP = ("No text was found in this PDF, so it is probably scanned pages, which are pictures. CodeHaven can read them "
-             "with two free programs on this computer, installed once while online: Poppler and Tesseract (macOS: "
+SCAN_HELP = ("Reading scanned pages requires Poppler and Tesseract. Install them once while online (macOS: "
              "`brew install poppler tesseract`; Ubuntu or Debian: `sudo apt install poppler-utils tesseract-ocr`). "
              "After that it works offline.")
 
@@ -161,8 +160,8 @@ def pdf_pages(data):
     return pages, len(pages)
 
 
-def scanned_pages(data, room, total):
-    """The text of a scanned PDF's first pages, until room bytes are used or SCAN_PAGES are read. Returns (pages, total).
+def scanned_pages(data, room, numbers):
+    """Read selected PDF pages by OCR, returning text keyed by the original page number.
 
     Each page is drawn as a grey picture by pdftoppm and read by Tesseract word by word, and the words are put back
     where they stood, as for a screenshot of code, so indentation survives. Several pages are read
@@ -197,16 +196,20 @@ def scanned_pages(data, room, total):
             finally:
                 picture.with_suffix(".png").unlink(missing_ok=True)
 
-        pages, size, workers = [], 0, max(1, min(SCAN_WORKERS, os.cpu_count() or 1))
-        last = min(total or SCAN_PAGES, SCAN_PAGES)
+        pages, size, workers = {}, 0, max(1, min(SCAN_WORKERS, os.cpu_count() or 1))
+        numbers = numbers[:SCAN_PAGES]
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            for start in range(1, last + 1, workers):
-                for text in pool.map(page_text, range(start, min(start + workers, last + 1))):
-                    if text is None or size > room:
-                        return pages, total
-                    pages.append(text)
-                    size += len(text.encode()) + 32
-    return pages, total
+            for start in range(0, len(numbers), workers):
+                batch = numbers[start:start + workers]
+                for number, text in zip(batch, pool.map(page_text, batch)):
+                    if not text or not text.strip():
+                        continue
+                    used = len(text.encode()) + 32
+                    if size + used > room:
+                        return pages
+                    pages[number] = text
+                    size += used
+    return pages
 
 
 def read_pdf(name, data):
@@ -214,11 +217,21 @@ def read_pdf(name, data):
     if len(data) > DOCUMENT_BYTES:
         raise ValueError(f"Only PDFs up to {DOCUMENT_BYTES // 1_000_000} MB can be read.")
     pages, total = pdf_pages(data)
-    scanned = bool(pages) and not any(page.strip() for page in pages)
+    blank = [number for number, page in enumerate(pages, 1) if not page.strip()]
+    scanned = bool(pages) and len(blank) == len(pages)
+    recognised, ocr_error = {}, ""
+    if blank:
+        try:
+            recognised = scanned_pages(data, MAX_BYTES, blank)
+        except ValueError as exc:
+            if scanned:
+                raise
+            ocr_error = str(exc)
     if scanned:
-        pages, total = scanned_pages(data, MAX_BYTES, total)
+        pages = pages[:max(recognised, default=0)]
     blocks, kept, size = [], 0, 0
     for number, page in enumerate(pages, 1):
+        page = recognised.get(number, page)
         lines = [line.rstrip() for line in page.replace("\0", "").splitlines()]
         while lines and not lines[-1]:
             lines.pop()
@@ -235,16 +248,24 @@ def read_pdf(name, data):
     if not any(block.split("\n", 1)[1].strip() for block in blocks):
         raise ValueError("No text could be read from the scanned pages of this PDF; the scan may be too faint or blurred."
                          if scanned else "No text was found in this PDF." if pages else "This PDF has no pages to read.")
-    note = (f"Read {kept} page{'s' if kept != 1 else ''} of text from the PDF {name}"
-            + (" with Tesseract, because its pages are scanned pictures" if scanned else "")
-            + ". Each page starts with a line naming its number. Columns, tables, and code can lose their layout"
-            + (", and scanned text can have misread words" if scanned else "")
+    note = f"Read {kept} page{'s' if kept != 1 else ''} from the PDF {name}"
+    if scanned:
+        note += " with Tesseract, because its pages are scanned pictures"
+    elif recognised:
+        note += ". Tesseract recovered text from pages without selectable text"
+    note += (". Each page starts with a line naming its number. Columns, tables, and code can lose their layout"
+            + (", and scanned text can have misread words" if recognised else "")
             + ", so check anything that matters against the PDF.")
     if scanned and kept < total:
-        note += (f" Pages 1-{kept} of {total} were read, the most that fit in the {MAX_BYTES // 1000} KB CodeHaven reads at "
-                 f"once (at most {SCAN_PAGES} scanned pages).")
+        note += (f" Included pages 1-{kept} of {total}. CodeHaven processes at most {SCAN_PAGES} scanned pages and "
+                 f"keeps at most {MAX_BYTES // 1000} KB of extracted text at once.")
     elif kept < total:
         note += f" Only pages 1-{kept} of {total} fit in the {MAX_BYTES // 1000} KB CodeHaven reads at once."
+    unread = sum(number <= kept and number not in recognised for number in blank)
+    if unread:
+        note += f" {unread} of the included pages yielded no text."
+        if ocr_error:
+            note += f" {ocr_error}"
     return {"name": stem(name) + ".txt", "text": "\n".join(blocks), "source": name, "kind": "pdf", "note": note}
 
 

@@ -112,7 +112,7 @@ def rename(workspace, knowledge, old, new):
         if Path(path).suffix.lower() not in CODE:
             continue
         try:
-            before = workspace.read(path)
+            before = workspace.read(path, preserve_line_endings=True)
         except (ValueError, OSError, UnicodeError):
             continue
         after = word.sub(new, before)

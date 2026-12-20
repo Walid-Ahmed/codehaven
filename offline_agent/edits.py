@@ -13,6 +13,7 @@ file that was changed again since, so it never discards someone's later work.
 import contextlib
 import difflib
 import hashlib
+import io
 import json
 import os
 import re
@@ -53,6 +54,7 @@ def planned(workspace, edits):
     if not edits:
         raise EditError("the change has no edits")
     texts = {}
+    names = {}
     for edit in edits:
         path = str(edit.get("path", "")).strip().removeprefix("repo/").removeprefix("./")
         old, new = edit.get("old", ""), edit.get("new", "")
@@ -62,8 +64,10 @@ def planned(workspace, edits):
             target = workspace.path(path)  # The same rules as reading: no hidden, excluded, linked, or outside paths.
         except ValueError as exc:
             raise EditError(f"{path} cannot be changed: {exc}") from None
+        path = target.relative_to(workspace.root).as_posix()
+        path = names.setdefault(os.path.normcase(path), path)
         if path not in texts:
-            texts[path] = [workspace.read(path) if target.exists() else None, None]
+            texts[path] = [current_text(workspace, path), None]
         current = texts[path][1] if texts[path][1] is not None else texts[path][0]
         if old == "":
             if current is not None:
@@ -72,26 +76,48 @@ def planned(workspace, edits):
             continue
         if current is None:
             raise EditError(f"{path} does not exist; to create it, give an empty old")
-        count = current.count(old)
+        # Model context uses LF, so match either line ending without changing the rest of the file.
+        pattern = r"\r?\n".join(map(re.escape, old.replace("\r\n", "\n").split("\n")))
+        matches = re.finditer(pattern, current)
+        match = next(matches, None)
+        count = 1 + sum(1 for _ in matches) if match else 0
         if count != 1:
             raise EditError(f"the text to replace in {path} occurs {count} times; copy it exactly from the file, "
                             "with enough lines around it to occur once")
-        texts[path][1] = current.replace(old, new, 1)
+        endings = re.findall(r"\r?\n", match[0])
+        first = re.search(r"\r?\n", current)
+        default = endings[-1] if endings else first[0] if first else "\n"
+        remaining = iter(endings)
+        replacement = re.sub(r"\r?\n", lambda _: next(remaining, default), new)
+        texts[path][1] = current[:match.start()] + replacement + current[match.end():]
     plan = [(path, before, after) for path, (before, after) in texts.items() if after is not None and after != before]
     if not plan:
         raise EditError("the edits change nothing")
-    if any(len(after.encode()) > READ_BYTES for _, _, after in plan):
-        raise EditError("a changed file would be too large")
+    for path, _, after in plan:
+        validate_text(path, after)
     return plan
+
+
+def validate_text(path, text):
+    """Use the same text limits as the workspace reader, which Undo relies on."""
+    if "\0" in text:
+        raise EditError(f"{path} would contain a NUL byte")
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise EditError(f"{path} would not be valid UTF-8") from exc
+    if size > READ_BYTES:
+        raise EditError(f"{path} would be too large")
 
 
 def diff(plan):
     """A unified diff of a plan, as git shows one, for the user to approve."""
     parts = []
     for path, before, after in plan:
-        parts.append("".join(difflib.unified_diff((before or "").splitlines(keepends=True), after.splitlines(keepends=True),
-                                                  "/dev/null" if before is None else f"a/{path}", f"b/{path}", n=3)))
-    return "\n".join(part if part.endswith("\n") else part + "\n" for part in parts)
+        lines = difflib.unified_diff(io.StringIO(before or "").readlines(), io.StringIO(after).readlines(),
+                                     "/dev/null" if before is None else f"a/{path}", f"b/{path}", n=3)
+        parts.append("".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines))
+    return "\n".join(parts)
 
 
 def journal_path(workspace, folder=None):
@@ -170,7 +196,7 @@ def journal_lock(journal):
         yield
 
 
-def current_text(workspace, path, *, preserve_line_endings=False):
+def current_text(workspace, path, *, preserve_line_endings=True):
     """Read an existing file, keeping missing files distinct from empty ones."""
     return workspace.read(path, preserve_line_endings=preserve_line_endings) if workspace.path(path).exists() else None
 
@@ -207,10 +233,10 @@ def apply(workspace, plan, summary, journal):
             raise EditError("an interrupted change needs recovery; run undo before applying a new change")
         files = []
         for path, before, after in plan:
-            original = current_text(workspace, path, preserve_line_endings=True)
-            review_text = original.replace("\r\n", "\n") if original is not None else None
-            if review_text != before:
+            original = current_text(workspace, path)
+            if original != before:
                 raise EditError(f"{path} changed while the change was being reviewed; nothing was applied")
+            validate_text(path, after)
             files.append({"path": path, "before": original, "after": digest(after)})
         entry = {"time": time.strftime("%Y-%m-%d %H:%M:%S"), "summary": summary, "pending": True, "verbatim": True, "files": files}
         save_journal(journal, entries + [entry])

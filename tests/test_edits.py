@@ -34,7 +34,7 @@ class EditTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name, "repo")
         self.root.mkdir()
-        (self.root / "store.py").write_text(STORE)
+        (self.root / "store.py").write_bytes(STORE.encode())
         (self.root / ".env").write_text("KEY=1\n")
         self.ws = Workspace(self.root)
         self.journal = Path(self.temp.name, "undo", "repo.json")
@@ -47,7 +47,8 @@ class EditTests(unittest.TestCase):
         original = STORE.replace("\n", "\r\n").encode()
         (self.root / "store.py").write_bytes(original)
         edits.apply(self.ws, [("prior.py", None, "x = 1\n")], "Prior change", self.journal)
-        plan = [("store.py", STORE, STORE.replace("<", "<=")), ("later.py", None, "x = 2\n")]
+        before = original.decode()
+        plan = [("store.py", before, before.replace("<", "<=")), ("later.py", None, "x = 2\n")]
         write = edits.write
 
         def fail_second(workspace, path, text):
@@ -132,6 +133,61 @@ class EditTests(unittest.TestCase):
         state = self.ask(Model(FIX), "Fix low_stock in store.py", answer=False)
         self.assertEqual((self.root / "store.py").read_text(), STORE)
         self.assertIn("you declined it", state["final_text"])
+
+    def test_path_aliases_are_combined_into_one_undoable_edit(self):
+        path = self.root / "pkg" / "store.py"
+        path.parent.mkdir()
+        path.write_text(STORE, encoding="utf-8")
+        reply = {"summary": "Update stock check", "edits": [
+            {"path": "pkg/store.py", "old": "low_stock", "new": "in_stock"},
+            {"path": "pkg//./store.py", "old": "i.count < threshold", "new": "i.count <= threshold"},
+        ]}
+        self.ask(Model(reply), "Fix the stock check in pkg/store.py")
+        self.assertEqual(path.read_text(encoding="utf-8"), STORE.replace("low_stock", "in_stock").replace("<", "<="))
+        self.assertEqual(self.asked[0].count("+++ b/pkg/store.py\n"), 1)
+        self.assertNotIn("pkg//", self.asked[0])
+        self.assertEqual(edits.undo(self.ws, self.journal), reply["summary"])
+        self.assertEqual(path.read_text(encoding="utf-8"), STORE)
+
+    def test_nul_byte_proposals_are_rejected_before_approval(self):
+        for path, old in (("store.py", "low_stock"), ("new.py", "")):
+            with self.subTest(path=path):
+                reply = {"summary": "Invalid edit", "edits": [{"path": path, "old": old, "new": "bad\0text"}]}
+                state = self.ask(Model(reply, reply), "Fix low_stock in store.py")
+                self.assertIn("NUL byte", state["final_text"])
+        self.assertEqual(self.asked, [])
+        self.assertFalse(self.journal.exists())
+        self.assertFalse((self.root / "new.py").exists())
+        self.assertEqual(self.ws.read("store.py"), STORE)
+
+    def test_edits_and_renames_preserve_crlf_through_apply_and_undo(self):
+        path = self.root / "store.py"
+        original = STORE.replace("\n", "\r\n").encode()
+        path.write_bytes(original)
+        reply = {"summary": "Add a docstring", "edits": [
+            {"path": "store.py", "old": STORE, "new": STORE.replace("    return", '    """Find low stock."""\n    return')},
+        ]}
+        self.ask(Model(reply), "Fix low_stock in store.py")
+        self.assertEqual(path.read_bytes(), reply["edits"][0]["new"].replace("\n", "\r\n").encode())
+        edits.undo(self.ws, self.journal)
+        self.assertEqual(path.read_bytes(), original)
+        self.ask(Model(), "Rename low_stock to below_threshold")
+        self.assertEqual(path.read_bytes(), original.replace(b"low_stock", b"below_threshold"))
+        edits.undo(self.ws, self.journal)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_diff_marks_each_unterminated_line_separately(self):
+        path = self.root / "store.py"
+        original = STORE.rstrip("\n").encode()
+        path.write_bytes(original)
+        self.ask(Model(FIX), "Fix low_stock in store.py")
+        self.assertEqual(self.asked[0].splitlines()[-4:], [
+            "-    return [i for i in items if i.count < threshold]",
+            r"\ No newline at end of file",
+            "+    return [i for i in items if i.count <= threshold]",
+            r"\ No newline at end of file",
+        ])
+        self.assertEqual(path.read_bytes(), original.replace(b"<", b"<="))
 
     def test_an_undo_never_discards_a_later_edit(self):
         self.ask(Model(FIX), "Fix low_stock in store.py")

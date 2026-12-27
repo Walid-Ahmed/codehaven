@@ -78,8 +78,49 @@ class SavedIndexTests(Base):
         self.assertFalse(self.cache.parent.exists())
         self.assertEqual(sorted(p.name for p in (self.root / "app").iterdir()), ["__init__.py", "auth.py", "store.py"])
 
+    def test_valid_json_with_damaged_cache_records_is_rebuilt(self):
+        KnowledgeBase(workspace=Workspace(self.root), cache=self.cache)
+        saved = json.loads(self.cache.read_text())
+        saved["files"]["repo/app/store.py"]["chunks"] = None
+        saved["python"]["app/auth.py"][2] = [None]
+        self.cache.write_text(json.dumps(saved))
+        rebuilt = KnowledgeBase(workspace=Workspace(self.root), cache=self.cache)
+        self.same_index(rebuilt, KnowledgeBase(workspace=Workspace(self.root)))
+        repaired = json.loads(self.cache.read_text())
+        self.assertIsInstance(repaired["files"]["repo/app/store.py"]["chunks"], list)
+        self.assertTrue(all(isinstance(span, dict) for span in repaired["python"]["app/auth.py"][2]))
+
 
 class RefreshTests(Base):
+    def test_removing_reference_directory_keeps_repository_search_available(self):
+        references = self.root / "knowledge"
+        references.mkdir()
+        note = references / "notes.md"
+        note.write_text("zqxreference before removal\n")
+        knowledge = KnowledgeBase(references, workspace=Workspace(self.root))
+        self.assertIn("user/notes.md", knowledge.retrieve("zqxreference"))
+        note.unlink()
+        references.rmdir()
+        self.assertTrue(knowledge.refresh())
+        self.assertNotIn("user/notes.md", knowledge.retrieve("zqxreference"))
+        self.assertIn("repo/app/store.py", knowledge.retrieve("restock"))
+        self.assertFalse(knowledge.refresh())
+        references.mkdir()
+        note.write_text("zqxreference restored\n")
+        self.assertTrue(knowledge.refresh())
+        self.assertIn("user/notes.md", knowledge.retrieve("zqxreference"))
+
+    def test_refresh_detects_new_content_with_the_same_size_and_mtime(self):
+        path = self.root / "app" / "store.py"
+        path.write_bytes(b"zqxvalue = 1\n")
+        knowledge = KnowledgeBase(workspace=Workspace(self.root))
+        status = path.stat()
+        path.write_bytes(b"zqxvalue = 2\n")
+        os.utime(path, ns=(status.st_atime_ns, status.st_mtime_ns))
+        self.assertTrue(knowledge.refresh())
+        self.assertIn("zqxvalue = 2", knowledge.retrieve("zqxvalue"))
+        self.assertFalse(knowledge.refresh())
+
     def test_refresh_reindexes_only_what_changed_and_matches_a_fresh_build(self):
         kb = KnowledgeBase(workspace=Workspace(self.root))
         self.assertFalse(kb.refresh())

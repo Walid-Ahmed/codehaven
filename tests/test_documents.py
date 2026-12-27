@@ -169,6 +169,22 @@ class PdfTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "brew install poppler tesseract"):
                 documents.read_pdf("scan.pdf", b"%PDF-1.4")
 
+    def test_mixed_pdf_uses_ocr_only_for_pages_without_selectable_text(self):
+        pages = ["Selectable title", "", "Selectable appendix", ""]
+        with patch.object(documents, "pdf_pages", return_value=(pages, len(pages))), \
+                patch.object(documents, "scanned_pages", return_value={2: "Recovered scan text"}) as scan:
+            found = documents.read_pdf("mixed.pdf", b"%PDF-1.4")
+        scan.assert_called_once_with(b"%PDF-1.4", MAX_BYTES, [2, 4])
+        self.assertIn("===== Page 2 =====\nRecovered scan text", found["text"])
+        self.assertIn("===== Page 3 =====\nSelectable appendix", found["text"])
+        self.assertIn("1 of the included pages yielded no text", found["note"])
+        with patch.object(documents, "pdf_pages", return_value=(pages, len(pages))), \
+                patch.object(documents.shutil, "which", return_value=None):
+            found = documents.read_pdf("mixed.pdf", b"%PDF-1.4")
+        self.assertIn("Selectable appendix", found["text"])
+        self.assertIn("2 of the included pages yielded no text", found["note"])
+        self.assertIn("brew install poppler tesseract", found["note"])
+
     def test_large_scans_are_accepted_and_the_limit_is_named(self):
         self.assertGreaterEqual(documents.DOCUMENT_BYTES, 100_000_000)  # A 23 MB scan of 29 pages was refused at 8 MB.
         with self.assertRaisesRegex(ValueError, "200 MB"):

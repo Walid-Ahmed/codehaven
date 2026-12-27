@@ -47,6 +47,20 @@ class Chats:
         self.path = self.folder / f"{name}-{hashlib.sha256(self.root.encode()).hexdigest()[:12]}.json"
         self.chats = self.load()
 
+    @contextlib.contextmanager
+    def locked(self):
+        """Serialize read-modify-write operations across app instances."""
+        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with self.path.with_suffix(".lock").open("a+b") as lock:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            yield
+
     def load(self):
         """The chats saved on disk. Only a file for this repository counts, and entries not shaped like a chat are dropped."""
         try:
@@ -85,7 +99,7 @@ class Chats:
 
     def get(self, chat_id):
         """The saved chat with this id, or ValueError if it is gone."""
-        chat = next((chat for chat in self.chats if chat["id"] == chat_id), None)
+        chat = next((chat for chat in self.load() if chat["id"] == chat_id), None)
         if chat is None:
             raise ValueError("That saved chat no longer exists.")
         return chat
@@ -94,6 +108,13 @@ class Chats:
         """Add one question and answer to a chat, creating the chat on its first question. Newest chat first."""
         if not CHAT_ID.fullmatch(chat_id) or not question.strip() or not answer.strip():
             return
+        with self.locked():
+            self.chats = self.load()
+            self.append_turn(chat_id, question, answer, issues)
+            self.save()
+
+    def append_turn(self, chat_id, question, answer, issues):
+        """Update the loaded chats while holding the file lock."""
         chat = next((chat for chat in self.chats if chat["id"] == chat_id), None)
         if chat is None:
             title = " ".join(question.split())
@@ -103,19 +124,20 @@ class Chats:
                                            "issues": [str(issue)[:300] for issue in issues][:10]}])[-TURNS:]
         chat["updated"] = datetime.now().isoformat(timespec="seconds")
         self.chats = ([chat] + [other for other in self.chats if other["id"] != chat_id])[:CHATS]
-        self.save()
 
     def listing(self):
         """The chats as the sidebar lists them, newest first: id, title, last use, and number of questions."""
         return [{"id": chat["id"], "title": chat["title"], "updated": chat["updated"], "questions": len(chat["turns"])}
-                for chat in self.chats]
+                for chat in self.load()]
 
     def delete(self, chat_id):
         """Delete one saved chat; an id that is not there is ignored."""
-        self.chats = [chat for chat in self.chats if chat["id"] != chat_id]
-        self.save()
+        with self.locked():
+            self.chats = [chat for chat in self.load() if chat["id"] != chat_id]
+            self.save()
 
     def forget(self):
         """Delete every saved chat for this repository, and its file."""
-        self.chats = []
-        self.save()
+        with self.locked():
+            self.chats = []
+            self.save()

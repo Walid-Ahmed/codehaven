@@ -42,6 +42,16 @@ class SeveralReposTests(unittest.TestCase):
         self.assertEqual(combined([self.parent / "api"]).scopes, ())
         self.assertEqual(combined([self.parent, self.parent / "api"]).scopes, ())
 
+    def test_nested_repository_does_not_drop_or_duplicate_files(self):
+        plugin = self.parent / "api" / "plugin"
+        plugin.mkdir()
+        (plugin / "handler.py").write_text("def zqxplugin():\n    return 2\n")
+        workspace = combined([self.parent / "api", plugin, self.parent / "web"])
+        self.assertEqual(workspace.files(), ["api/server.py", "api/plugin/handler.py", "web/src/client.js"])
+        self.assertEqual(workspace.files("api"), ["api/server.py", "api/plugin/handler.py"])
+        knowledge = KnowledgeBase(workspace=workspace)
+        self.assertIn("repo/api/server.py", knowledge.retrieve("zqxserve"))
+
 
 if __name__ == "__main__":
     unittest.main()
